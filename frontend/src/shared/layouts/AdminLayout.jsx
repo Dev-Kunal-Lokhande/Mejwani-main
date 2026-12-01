@@ -23,7 +23,7 @@ import {
 
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
-import toast, { Toaster } from 'react-hot-toast';
+import { Toaster } from 'react-hot-toast';
 import socket from '../services/socketClient';
 import { subscribeRealtimeAlerts } from '../services/realtimeAlerts';
 import { unlockAudioContext } from '../services/audioHelper';
@@ -69,14 +69,16 @@ export default function AdminLayout({ children }) {
     const newVal = !voiceAnnouncementEnabled;
     setVoiceAnnouncementEnabled(newVal);
     localStorage.setItem('mejwani_voice_announcement_enabled', String(newVal));
-    toast.success(`Alert Sounds & Voice: ${newVal ? 'Unmuted' : 'Muted'}`, {
-      id: 'voice-toggle-toast',
-      style: {
-        borderRadius: '12px',
-        background: '#0f172a',
-        color: '#ffffff',
-      }
-    });
+
+    if (typeof notifCtx?.triggerToast === 'function') {
+      notifCtx.triggerToast({
+        type: 'info',
+        title: 'ALERT SOUND SETTING',
+        message: `Alert Sounds & Voice: ${newVal ? 'Unmuted' : 'Muted'}`,
+        icon: newVal ? '🔊' : '🔇',
+        duration: 3000,
+      });
+    }
   };
 
   useEffect(() => {
@@ -124,7 +126,6 @@ export default function AdminLayout({ children }) {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
 
-        // Any HTTP response (200, 401, 403, 404) confirms the backend server is reachable
         setApiReachable(resp.status > 0);
       } catch {
         setApiReachable(false);
@@ -134,7 +135,7 @@ export default function AdminLayout({ children }) {
     };
 
     checkBackendReachability();
-    const intervalId = setInterval(checkBackendReachability, 25000);
+    const intervalId = setInterval(checkBackendReachability, 45000);
 
     const handleBrowserOnline = () => checkBackendReachability();
     const handleBrowserOffline = () => setApiReachable(false);
@@ -201,7 +202,7 @@ export default function AdminLayout({ children }) {
           const token = localStorage.getItem('mejwani_admin_jwt');
           if (!token) return;
           const resp = await fetch(`${API_BASE}/admin/system-settings`, {
-            headers: { 'Authorization': `Bearer ${token}` }
+            headers: { Authorization: `Bearer ${token}` }
           });
           const data = await resp.json();
           if (resp.ok && data.success && data.data) {
@@ -414,7 +415,6 @@ export default function AdminLayout({ children }) {
 
               {bellOpen && (
                 <div className="absolute right-0 mt-3 w-80 sm:w-96 bg-white dark:bg-[#111111] border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
-                  {/* Dropdown Header */}
                   <div className="px-4 py-3 bg-slate-50 dark:bg-white/5 border-b border-slate-100 dark:border-white/5 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-white">
@@ -448,7 +448,6 @@ export default function AdminLayout({ children }) {
                     </div>
                   </div>
 
-                  {/* Notification Items List */}
                   <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-white/5">
                     {notifications.length === 0 ? (
                       <div className="py-10 text-center">
@@ -601,7 +600,7 @@ export default function AdminLayout({ children }) {
 
       </main>
 
-      <Toaster position="top-center" />
+      <Toaster position="top-right" />
     </div>
   );
 }

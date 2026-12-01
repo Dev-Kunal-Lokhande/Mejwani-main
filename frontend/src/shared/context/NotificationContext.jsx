@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import socket from '../services/socketClient';
 import { playServiceRequestSound } from '../services/realtimeAlerts';
@@ -23,6 +23,75 @@ const isCaptain = () =>
   !!localStorage.getItem('mejwani_captain_user');
 
 const STORAGE_KEY = 'mejwani_notifications_list';
+
+const getToastTheme = (type) => {
+  switch (type) {
+    case 'ready':
+      return {
+        border: 'border-emerald-500/40',
+        badge: 'bg-emerald-500/15 text-emerald-400',
+        label: 'ORDER IS READY',
+        icon: '🍽️',
+      };
+    case 'order':
+      return {
+        border: 'border-[#ff6b00]/40',
+        badge: 'bg-[#ff6b00]/15 text-[#ff6b00]',
+        label: 'NEW ORDER',
+        icon: '🛎️',
+      };
+    case 'error':
+      return {
+        border: 'border-red-500/40',
+        badge: 'bg-red-500/15 text-red-400',
+        label: 'ALERT',
+        icon: '⚠️',
+      };
+    default:
+      return {
+        border: 'border-white/15',
+        badge: 'bg-white/10 text-white/80',
+        label: 'NOTIFICATION',
+        icon: '🔔',
+      };
+  }
+};
+
+const renderUniformToast = (t, { type = 'info', title, message, icon }) => {
+  const theme = getToastTheme(type);
+  return (
+    <div
+      className={`${
+        t.visible ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
+      } max-w-sm w-full bg-[#111111]/95 backdrop-blur-md border ${
+        theme.border
+      } rounded-2xl p-4 shadow-2xl flex items-start gap-3 transition-all duration-300 text-white`}
+    >
+      <div
+        className={`w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 ${theme.badge}`}
+      >
+        {icon || theme.icon}
+      </div>
+
+      <div className="flex-1 min-w-0">
+        <p className="text-[11px] font-black uppercase tracking-wider text-white">
+          {title || theme.label}
+        </p>
+        <p className="text-xs text-white/75 mt-0.5 leading-snug font-medium">
+          {message}
+        </p>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => toast.dismiss(t.id)}
+        className="text-white/40 hover:text-white text-xs px-1.5 py-0.5 rounded-lg hover:bg-white/10 transition-colors"
+      >
+        ✕
+      </button>
+    </div>
+  );
+};
 
 export function NotificationProvider({ children }) {
   const [notifications, setNotifications] = useState(() => {
@@ -65,6 +134,19 @@ export function NotificationProvider({ children }) {
   const clearNotifications = () => {
     setNotifications([]);
   };
+
+  const triggerToast = useCallback(
+    ({ type = 'info', title, message = '', icon, duration = 4000 } = {}) => {
+      toast.custom(
+        (t) => renderUniformToast(t, { type, title, message, icon }),
+        {
+          position: 'top-right',
+          duration,
+        }
+      );
+    },
+    []
+  );
 
   const requestQueue = useRef([]);
   const isProcessingRequest = useRef(false);
@@ -121,18 +203,19 @@ export function NotificationProvider({ children }) {
     isProcessingRequest.current = true;
     const item = requestQueue.current.shift();
 
-    toast(item.message, {
-      icon: item.icon || '📢',
-      position: 'top-right',
-      duration: 6000,
-      style: {
-        borderRadius: '18px',
-        background: item.bgColor || '#0f172a',
-        color: '#ffffff',
-        fontWeight: '700',
-        boxShadow: '0 20px 45px rgba(15,23,42,0.22)',
-      },
-    });
+    toast.custom(
+      (t) =>
+        renderUniformToast(t, {
+          type: item.toastType || 'info',
+          title: item.title,
+          message: item.message,
+          icon: item.icon,
+        }),
+      {
+        position: 'top-right',
+        duration: 6000,
+      }
+    );
 
     playChime();
 
@@ -157,19 +240,22 @@ export function NotificationProvider({ children }) {
       const tableLabel = request.tableName || String(request.tableId);
       const requestLabel = request.requestType || 'Service';
       const cleanTableName = tableLabel.replace(/^Table\s+/i, '');
-      const message = `🔔 Table ${tableLabel} needs ${requestLabel}`;
+      const message = `Table ${tableLabel} needs ${requestLabel}`;
 
       addNotificationItem({
         id: request.requestId,
         type: 'service',
         title: `Service Request — Table ${tableLabel}`,
-        message,
+        message: `🔔 ${message}`,
         targetRoute: '/admin/orders',
       });
 
       requestQueue.current.push({
         requestId: request.requestId,
+        toastType: 'service',
+        title: `SERVICE REQUEST — TABLE ${tableLabel}`,
         tableName: tableLabel,
+        icon: '🔔',
         message,
         cleanTableName,
         requestLabel,
@@ -184,7 +270,6 @@ export function NotificationProvider({ children }) {
       handleCustomerRequest(request);
     };
 
-    // ── ORDER READY (PARCEL vs TABLE LOGIC) ───────────────────────────────
     const handleOrderReady = (payload) => {
       if (!payload) return;
       if (payload.status && payload.status !== 'READY') return;
@@ -202,17 +287,15 @@ export function NotificationProvider({ children }) {
 
       let toastMsg = '';
       let speechMsg = '';
-      let titleText = '';
+      let titleText = 'ORDER IS READY';
 
       if (isParcelOrder) {
         const parcelLabel = rawName || payload.kotNumber || `Parcel #${payload.orderId || ''}`;
-        titleText = `Parcel Ready`;
-        toastMsg = ` ${parcelLabel} is ready!`;
+        toastMsg = `${parcelLabel} is ready!`;
         speechMsg = `${parcelLabel} is ready.`;
       } else {
         const cleanTable = rawName.replace(/^Table\s+/i, '') || 'Table';
-        titleText = `Table ${cleanTable} Order Ready`;
-        toastMsg = ` Table ${cleanTable} order is ready!`;
+        toastMsg = `Table ${cleanTable} order is ready!`;
         speechMsg = `Table ${cleanTable} order is ready.`;
       }
 
@@ -226,9 +309,10 @@ export function NotificationProvider({ children }) {
 
       requestQueue.current.push({
         requestId: dedupKey,
+        toastType: 'ready',
+        title: titleText,
         tableName: rawName,
         icon: isParcelOrder ? '🛍️' : '🍽️',
-        bgColor: '#065f46',
         message: toastMsg,
         customSpeech: speechMsg,
       });
@@ -250,15 +334,16 @@ export function NotificationProvider({ children }) {
         id: dedupKey,
         type: 'order',
         title: `New Order — Table ${tName}`,
-        message: `🛎️ New Order received from Table ${tName}!`,
+        message: `New Order received from Table ${tName}!`,
         targetRoute: '/admin/orders',
       });
 
       requestQueue.current.push({
         requestId: dedupKey,
+        toastType: 'order',
+        title: 'NEW ORDER RECEIVED',
         tableName: tName,
         icon: '🛎️',
-        bgColor: '#9a3412',
         message: `New Order received from Table ${tName}!`,
         customSpeech: `New order received from Table ${tName}.`,
       });
@@ -317,6 +402,7 @@ export function NotificationProvider({ children }) {
         markAsRead,
         markAllAsRead,
         clearNotifications,
+        triggerToast,
       }}
     >
       {children}
