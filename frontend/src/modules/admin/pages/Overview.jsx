@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
-import socket from '../../../shared/services/socketClient';
+import React, { useState, useEffect } from 'react';
 import { formatDateDDMMYYYY } from '../../../utils/dateFormatter';
 import { 
   DollarSign, 
@@ -8,10 +7,8 @@ import {
   Users, 
   TrendingUp,
   TrendingDown,
-  Clock,
   Activity,
   Zap,
-  Package,
   Utensils,
   Calendar,
   Download,
@@ -28,8 +25,6 @@ import {
   Area, 
   BarChart,
   Bar,
-  LineChart,
-  Line,
   PieChart,
   Pie,
   Cell,
@@ -90,7 +85,7 @@ const TRANSLATIONS = {
     to: 'to',
     generateReport: 'Generate Report',
     loading: 'Loading...',
-    exportCsv: 'Export CSV',
+    exportPdf: 'Export PDF',
     grandTotalRevenue: 'Grand Total Revenue',
     aggregatedCategories: 'Aggregated across all food categories',
     dishName: 'Dish Name',
@@ -101,7 +96,7 @@ const TRANSLATIONS = {
     fromDate: 'From Date',
     toDate: 'To Date',
     runReport: 'Run Report',
-    downloadCsv: 'Download CSV',
+    downloadPdf: 'Download PDF',
     close: 'Close',
     filterExportMetrics: 'Filter and export operational metrics',
     reportMenu: {
@@ -144,11 +139,11 @@ const TRANSLATIONS = {
     pending: 'प्रलंबित',
     staffOnline: 'उपस्थित स्टाफ',
     itemSalesReport: 'पदार्थनिहाय विक्री अहवाल',
-    itemSalesSubtitle: 'निवडलेल्या तारखेनुसार श्रेणीनिहाय विक्री अहवाल पहा आणि डाउनलोड करा',
+    itemSalesSubtitle: 'निवडलेल्या तारखेनुसार श्रेणीनिहाय विक्री अहवाल पहा आणि PDF डाउनलोड करा',
     to: 'ते',
     generateReport: 'अहवाल तयार करा',
     loading: 'लोड होत आहे...',
-    exportCsv: 'CSV डाउनलोड करा',
+    exportPdf: 'PDF डाउनलोड करा',
     grandTotalRevenue: 'एकूण उत्पन्न (Grand Total)',
     aggregatedCategories: 'सर्व खाद्य श्रेणींची एकत्रित बेरीज',
     dishName: 'पदार्थाचे नाव',
@@ -159,9 +154,9 @@ const TRANSLATIONS = {
     fromDate: 'पासून (From)',
     toDate: 'पर्यंत (To)',
     runReport: 'रिपोर्ट पहा',
-    downloadCsv: 'CSV डाउनलोड करा',
+    downloadPdf: 'PDF डाउनलोड करा',
     close: 'बंद करा',
-    filterExportMetrics: 'तारीख निवडून अहवाल पहा आणि डाउनलोड करा',
+    filterExportMetrics: 'तारीख निवडून अहवाल पहा आणि PDF डाउनलोड करा',
     reportMenu: {
       'daily-sales': 'दैनंदिन विक्री अहवाल',
       'day-end': 'दिवसअखेर सारांश (Day-End)',
@@ -194,10 +189,282 @@ const translateInsight = (text, lang) => {
   return text;
 };
 
+// HTML escaping helper for safe PDF print template rendering
+const escapeHtml = (val) =>
+  String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+// Option A: Branded Print-to-PDF Clean Sheet matching Super Admin PDF layout
+const printBrandedPdf = ({
+  brandTitle = 'Mejwani Command Center',
+  reportTitle = 'Analytics Report',
+  reportType = 'Operational & Sales Report',
+  hotelSubtitle = 'Mejwani Hotel — Analytics & Reporting',
+  dateRangeText = '',
+  totalRecordsCount = null,
+  headers = [],
+  rows = [],
+}) => {
+  const generatedOn = new Date().toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  });
+
+  const safeRows = Array.isArray(rows) ? rows : [];
+  const recordCount = totalRecordsCount !== null ? totalRecordsCount : safeRows.length;
+
+  const printWindow = window.open('', '_blank', 'width=960,height=800');
+  if (!printWindow) {
+    alert('Please allow pop-ups in your browser to generate and download the PDF report.');
+    return;
+  }
+
+  const tableHeadersHtml = headers
+    .map((h) => `<th>${escapeHtml(h)}</th>`)
+    .join('');
+
+  const tableBodyHtml =
+    safeRows.length > 0
+      ? safeRows
+          .map((rowObj) => {
+            const cells = Array.isArray(rowObj) ? rowObj : rowObj.cells || [];
+            const rowClass = !Array.isArray(rowObj) && rowObj.highlight ? ` class="${rowObj.highlight}"` : '';
+            return `<tr${rowClass}>${cells
+              .map((cell, idx) => {
+                const alignClass = idx === cells.length - 1 ? ' class="num"' : '';
+                return `<td${alignClass}>${escapeHtml(cell)}</td>`;
+              })
+              .join('')}</tr>`;
+          })
+          .join('')
+      : `<tr><td colspan="${headers.length}" class="empty-row">No records found for the selected date range.</td></tr>`;
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(reportTitle)}</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #e5e7eb;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 20px;
+      color: #111827;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .sheet {
+      max-width: 860px;
+      margin: 0 auto;
+      background: #ffffff;
+      border: 2px solid #ff6b00;
+      padding: 18px;
+      min-height: 1050px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .header-box {
+      background: #fff7ed;
+      border: 1px solid #fed7aa;
+      padding: 16px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }
+    .header-left {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+    }
+    .logo-badge {
+      width: 44px;
+      height: 44px;
+      background: #ff6b00;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      font-weight: 900;
+      font-size: 20px;
+      flex-shrink: 0;
+    }
+    .brand-kicker {
+      color: #ea580c;
+      font-weight: 800;
+      font-size: 13px;
+      line-height: 1.25;
+    }
+    .report-title {
+      font-size: 18px;
+      font-weight: 800;
+      color: #111827;
+      margin-top: 2px;
+      line-height: 1.25;
+    }
+    .report-meta-sub {
+      font-size: 11px;
+      color: #4b5563;
+      margin-top: 6px;
+      line-height: 1.45;
+    }
+    .header-right {
+      text-align: right;
+      font-size: 11px;
+      color: #374151;
+      flex-shrink: 0;
+    }
+    .gen-label {
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      color: #6b7280;
+      text-transform: uppercase;
+    }
+    .gen-time {
+      font-weight: 700;
+      color: #111827;
+      margin-top: 2px;
+    }
+    .total-rec {
+      margin-top: 8px;
+      font-size: 10px;
+      color: #4b5563;
+      font-weight: 600;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 12px;
+    }
+    thead th {
+      background: #ff6b00;
+      color: #ffffff;
+      font-weight: 700;
+      text-align: left;
+      padding: 8px 10px;
+      border: 1px solid #ea580c;
+    }
+    thead th:last-child, td.num {
+      text-align: right;
+    }
+    tbody td {
+      padding: 8px 10px;
+      border-bottom: 1px solid #f3f4f6;
+      color: #1f2937;
+    }
+    tbody tr:nth-child(even) {
+      background: #fffaf5;
+    }
+    tbody tr.subtotal-row td {
+      background: #ffedd5;
+      font-weight: 700;
+      color: #9a3412;
+      border-top: 1px solid #fed7aa;
+      border-bottom: 1px solid #fed7aa;
+    }
+    tbody tr.grandtotal-row td {
+      background: #ff6b00;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 13px;
+    }
+    .empty-row {
+      text-align: center;
+      padding: 32px 10px;
+      color: #6b7280;
+      font-style: italic;
+    }
+    .footer {
+      margin-top: 28px;
+      padding-top: 10px;
+      border-top: 1px solid #e5e7eb;
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: #6b7280;
+    }
+    @page {
+      size: A4 portrait;
+      margin: 10mm;
+    }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .sheet { border: 2px solid #ff6b00; max-width: 100%; min-height: 274mm; }
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div>
+      <div class="header-box">
+        <div class="header-left">
+          <div class="logo-badge">🍴</div>
+          <div>
+            <div class="brand-kicker">${escapeHtml(brandTitle)}</div>
+            <div class="report-title">${escapeHtml(reportTitle)}</div>
+            <div class="report-meta-sub">
+              <div>Report Type: ${escapeHtml(reportType)}${dateRangeText ? ` | Period: ${escapeHtml(dateRangeText)}` : ''}</div>
+              <div>${escapeHtml(hotelSubtitle)}</div>
+            </div>
+          </div>
+        </div>
+        <div class="header-right">
+          <div class="gen-label">GENERATED ON</div>
+          <div class="gen-time">${escapeHtml(generatedOn)}</div>
+          <div class="total-rec">Total Records: ${recordCount}</div>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>${tableHeadersHtml}</tr>
+        </thead>
+        <tbody>
+          ${tableBodyHtml}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="footer">
+      <span>Mejwani Restaurant &amp; Hotel Management System</span>
+      <span>Page 1 of 1</span>
+    </div>
+  </div>
+  <script>
+    window.onload = function () {
+      setTimeout(function () {
+        window.print();
+      }, 250);
+    };
+  </script>
+</body>
+</html>`;
+
+  printWindow.document.open();
+  printWindow.document.write(html);
+  printWindow.document.close();
+};
+
 export default function AdminOverview() {
   const { isDarkMode } = useTheme();
   const [lang, setLang] = useState(() => localStorage.getItem('mejwani_dashboard_lang') || 'en');
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
+
+  const adminUser = JSON.parse(localStorage.getItem('mejwani_admin_user') || '{}');
+  const hotelName = adminUser.hotel_name || 'Mejwani Hotel';
 
   const toggleLanguage = () => {
     const next = lang === 'en' ? 'mr' : 'en';
@@ -230,7 +497,7 @@ export default function AdminOverview() {
   const [reportError, setReportError] = useState(null);
   const [expandedCategories, setExpandedCategories] = useState({});
 
-  // Reports states
+  // Reports Modal states
   const [activeReport, setActiveReport] = useState(null);
   const [activeReportTitle, setActiveReportTitle] = useState('');
   const [reportsFromDate, setReportsFromDate] = useState(() => {
@@ -256,13 +523,10 @@ export default function AdminOverview() {
     try {
       setReportLoading(true);
       setReportError(null);
-      const baseUrl = API_BASE;
-      const response = await axios.get(`${baseUrl}/dashboard/item-sales-report?startDate=${reportStartDate}&endDate=${reportEndDate}`);
+      const response = await axios.get(`${API_BASE}/dashboard/item-sales-report?startDate=${reportStartDate}&endDate=${reportEndDate}`);
       if (response.data.success) {
         const data = response.data?.data;
-        const categories = Array.isArray(data?.categories)
-          ? data.categories
-          : [];
+        const categories = Array.isArray(data?.categories) ? data.categories : [];
 
         setReportData({ ...data, categories });
 
@@ -273,9 +537,7 @@ export default function AdminOverview() {
 
         setExpandedCategories(initialExpanded);
       } else {
-        setReportError(
-          response.data.message || "Failed to fetch report"
-        );
+        setReportError(response.data.message || 'Failed to fetch report');
       }
     } catch (err) {
       console.error('Error fetching item sales report:', err);
@@ -285,59 +547,61 @@ export default function AdminOverview() {
     }
   };
 
-  const downloadCSVReport = () => {
-    if (!reportData || !reportData.categories) return;
-    
-    const headers = ['Category', 'Item Name', 'Quantity Sold', 'Subtotal (₹)'];
+  // Bottom Item Sales Report -> Export PDF (Option A Clean Sheet)
+  const downloadItemSalesPdf = () => {
+    if (!reportData || !Array.isArray(reportData.categories)) return;
+
+    const headers = ['Category', 'Item Name', 'Quantity Sold', 'Subtotal (Rs.)'];
     const rows = [];
-    
-    reportData.categories.forEach(cat => {
-      cat.items.forEach(item => {
+    let itemCounter = 0;
+
+    reportData.categories.forEach((cat) => {
+      (cat.items || []).forEach((item) => {
+        itemCounter += 1;
         rows.push([
           cat.categoryName,
           item.itemName,
           item.quantity,
-          item.subtotal
+          `Rs. ${Number(item.subtotal || 0).toFixed(2)}`,
         ]);
       });
-      rows.push([
-        `${cat.categoryName} Total`,
-        '',
-        '',
-        cat.categorySubtotal
-      ]);
+      rows.push({
+        highlight: 'subtotal-row',
+        cells: [
+          `${cat.categoryName} Subtotal`,
+          '',
+          '',
+          `Rs. ${Number(cat.categorySubtotal || 0).toFixed(2)}`,
+        ],
+      });
     });
-    
-    rows.push([]);
-    rows.push(['Grand Total', '', '', reportData.grandTotal]);
-    
-    const csvContent = [
-      headers.join(','),
-      ...rows.map(e => e.map(val => {
-        const strVal = String(val === null || val === undefined ? '' : val);
-        if (strVal.includes(',') || strVal.includes('"') || strVal.includes('\n')) {
-          return `"${strVal.replace(/"/g, '""')}"`;
-        }
-        return strVal;
-      }).join(','))
-    ].join('\n');
-    
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `item_sales_report_${reportStartDate}_to_${reportEndDate}.csv`);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+
+    rows.push({
+      highlight: 'grandtotal-row',
+      cells: [
+        'GRAND TOTAL REVENUE',
+        '',
+        '',
+        `Rs. ${Number(reportData.grandTotal || 0).toFixed(2)}`,
+      ],
+    });
+
+    printBrandedPdf({
+      brandTitle: 'Mejwani Command Center',
+      reportTitle: 'Category-wise Item Sales Report',
+      reportType: 'Item & Category Sales Summary',
+      hotelSubtitle: `${hotelName} — Kitchen & Menu Performance`,
+      dateRangeText: `${formatDateDDMMYYYY(reportStartDate)} to ${formatDateDDMMYYYY(reportEndDate)}`,
+      totalRecordsCount: itemCounter,
+      headers,
+      rows,
+    });
   };
 
   const fetchReport = async (reportType, fromDate, toDate) => {
     setReportsLoading(true);
     setReportsError(null);
     try {
-      const adminUser = JSON.parse(localStorage.getItem('mejwani_admin_user') || '{}');
       const hotelId = adminUser.hotel_id || localStorage.getItem('mejwani_hotel_id') || '1';
       
       let endpoint = '';
@@ -361,99 +625,118 @@ export default function AdminOverview() {
     }
   };
 
-  const downloadReportCSV = (reportType, data, title) => {
+  // All 7 Modal Reports -> Download PDF (Option A Clean Sheet)
+  const downloadReportPdf = (reportType, data, title) => {
     if (!data) return;
 
     let headers = [];
     let rows = [];
+    let reportSubType = 'Operational & Financial Audit';
+    let customRecordCount = null;
 
     if (reportType === 'daily-sales') {
+      reportSubType = 'Daily Revenue & Tax Breakdown';
       headers = ['Date', 'Total Orders', 'Subtotal (Rs.)', 'CGST (Rs.)', 'SGST (Rs.)', 'Grand Total (Rs.)'];
-      rows = data.map(r => [
+      rows = (Array.isArray(data) ? data : []).map((r) => [
         formatDateDDMMYYYY(r.date),
         r.total_orders,
-        r.subtotal,
-        r.cgst,
-        r.sgst,
-        r.grand_total
+        Number(r.subtotal || 0).toFixed(2),
+        Number(r.cgst || 0).toFixed(2),
+        Number(r.sgst || 0).toFixed(2),
+        Number(r.grand_total || 0).toFixed(2),
       ]);
     } else if (reportType === 'day-end') {
-      headers = ['Date', 'Completed Orders', 'Cancelled Orders', 'Subtotal (Rs.)', 'CGST (Rs.)', 'SGST (Rs.)', 'Grand Total (Rs.)', 'Dining Total (Rs.)', 'Parcel Total (Rs.)'];
-      rows = data.map(r => [
+      reportSubType = 'End-of-Day Reconciliation Summary';
+      headers = ['Date', 'Settled', 'Cancelled', 'Subtotal', 'CGST+SGST', 'Dining (Rs.)', 'Parcel (Rs.)', 'Grand Total'];
+      rows = (Array.isArray(data) ? data : []).map((r) => [
         formatDateDDMMYYYY(r.date),
         r.completed_orders,
         r.cancelled_orders,
-        r.subtotal,
-        r.cgst,
-        r.sgst,
-        r.grand_total,
-        r.dining_total,
-        r.parcel_total
+        Number(r.subtotal || 0).toFixed(2),
+        (Number(r.cgst || 0) + Number(r.sgst || 0)).toFixed(2),
+        Number(r.dining_total || 0).toFixed(2),
+        Number(r.parcel_total || 0).toFixed(2),
+        Number(r.grand_total || 0).toFixed(2),
       ]);
     } else if (reportType === 'payment-summary') {
-      headers = ['Payment Mode', 'Total Bills Settle', 'Grand Total (Rs.)'];
-      rows = data.map(r => [
-        r.payment_mode,
-        r.total_orders,
-        r.grand_total
+      reportSubType = 'Payment Mode Collection Summary';
+      headers = ['Payment Mode', 'Total Bills Settled', 'Grand Total (Rs.)'];
+      rows = (Array.isArray(data) ? data : []).map((r) => [
+        String(r.payment_mode || '').toUpperCase(),
+        `${r.total_orders} bills`,
+        Number(r.grand_total || 0).toFixed(2),
       ]);
     } else if (reportType === 'category-wise') {
+      reportSubType = 'Category Revenue Breakdown';
       headers = ['Category Name', 'Quantity Sold', 'Subtotal (Rs.)'];
-      rows = data.map(r => [
+      rows = (Array.isArray(data) ? data : []).map((r) => [
         r.category_name,
-        r.quantity_sold,
-        r.subtotal
+        `${r.quantity_sold} qty`,
+        Number(r.subtotal || 0).toFixed(2),
       ]);
     } else if (reportType === 'captain-performance') {
-      headers = ['Captain Name', 'Total Tables Served', 'Completed Sales (Rs.)', 'Average Bill Value (Rs.)', 'Avg Settlement Time (Mins)'];
-      rows = data.map(r => [
+      reportSubType = 'Captain Service & Billing Efficiency';
+      headers = ['Captain Name', 'Tables Served', 'Completed Sales (Rs.)', 'Avg Bill Value', 'Avg Settlement (Mins)'];
+      rows = (Array.isArray(data) ? data : []).map((r) => [
         r.captain_name,
         r.total_tables_served,
-        r.completed_sales,
-        parseFloat(r.average_bill_value).toFixed(2),
-        parseFloat(r.avg_settlement_time_mins).toFixed(1)
+        Number(r.completed_sales || 0).toFixed(2),
+        Number(r.average_bill_value || 0).toFixed(2),
+        `${parseFloat(r.avg_settlement_time_mins || 0).toFixed(1)} mins`,
       ]);
     } else if (reportType === 'customer-visits') {
+      reportSubType = 'Customer Footfall & Session Duration';
       headers = ['Date', 'Total Visit Sessions', 'Avg Session Duration (Mins)'];
-      rows = data.map(r => [
+      rows = (Array.isArray(data) ? data : []).map((r) => [
         formatDateDDMMYYYY(r.date),
-        r.total_sessions,
-        parseFloat(r.avg_session_duration_mins).toFixed(1)
+        `${r.total_sessions} visits`,
+        `${parseFloat(r.avg_session_duration_mins || 0).toFixed(1)} mins`,
       ]);
     } else if (reportType === 'item-wise') {
+      reportSubType = 'Item-wise Sales Breakdown';
       headers = ['Category', 'Item Name', 'Quantity Sold', 'Subtotal (Rs.)'];
-      data.categories?.forEach(cat => {
-        cat.items.forEach(item => {
+      let itemCount = 0;
+
+      (data.categories || []).forEach((cat) => {
+        (cat.items || []).forEach((item) => {
+          itemCount += 1;
           rows.push([
             cat.categoryName,
             item.itemName,
             item.quantity,
-            item.subtotal
+            Number(item.subtotal || 0).toFixed(2),
           ]);
         });
+        rows.push({
+          highlight: 'subtotal-row',
+          cells: [
+            `${cat.categoryName} Subtotal`,
+            '',
+            '',
+            Number(cat.categorySubtotal || 0).toFixed(2),
+          ],
+        });
       });
+
+      if (data.grandTotal !== undefined) {
+        rows.push({
+          highlight: 'grandtotal-row',
+          cells: ['GRAND TOTAL', '', '', Number(data.grandTotal || 0).toFixed(2)],
+        });
+      }
+      customRecordCount = itemCount;
     }
 
-    const csvContent = [
-      headers.join(','),
-      ...rows.map(e => e.map(val => {
-        const strVal = String(val === null || val === undefined ? '' : val);
-        if (strVal.includes(',') || strVal.includes('"') || strVal.includes('\n')) {
-          return `"${strVal.replace(/"/g, '""')}"`;
-        }
-        return strVal;
-      }).join(','))
-    ].join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `${reportType}_report_${reportsFromDate}_to_${reportsToDate}.csv`);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    printBrandedPdf({
+      brandTitle: 'Mejwani Command Center',
+      reportTitle: title || 'Analytics Report',
+      reportType: reportSubType,
+      hotelSubtitle: `${hotelName} — Official Management Report`,
+      dateRangeText: `${formatDateDDMMYYYY(reportsFromDate)} to ${formatDateDDMMYYYY(reportsToDate)}`,
+      totalRecordsCount: customRecordCount,
+      headers,
+      rows,
+    });
   };
 
   const chartStroke = isDarkMode ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.1)";
@@ -484,7 +767,7 @@ export default function AdminOverview() {
     fetchDashboardData();
     const interval = setInterval(() => {
       fetchLiveOperations();
-    }, 10000);
+    }, 15000);
     return () => clearInterval(interval);
   }, [timeframe]);
 
@@ -590,6 +873,11 @@ export default function AdminOverview() {
       )}
     </motion.div>
   );
+
+  const isModalReportEmpty =
+    !reportsData ||
+    (Array.isArray(reportsData) && reportsData.length === 0) ||
+    (!Array.isArray(reportsData) && (!reportsData.categories || reportsData.categories.length === 0));
 
   return (
     <AdminLayout>
@@ -1033,18 +1321,18 @@ export default function AdminOverview() {
               <button
                 onClick={fetchItemSalesReport}
                 disabled={reportLoading}
-                className="px-4 py-2 bg-primary hover:bg-primary/95 text-white font-bold text-sm rounded-lg shadow transition-colors disabled:opacity-50"
+                className="px-4 py-2 bg-primary hover:bg-primary/95 text-white font-bold text-sm rounded-lg shadow transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {reportLoading ? t.loading : t.generateReport}
               </button>
 
               {reportData && reportData.categories && reportData.categories.length > 0 && (
                 <button
-                  onClick={downloadCSVReport}
-                  className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-lg shadow transition-colors"
+                  onClick={downloadItemSalesPdf}
+                  className="flex items-center gap-2 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm rounded-lg shadow transition-colors cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  {t.exportCsv}
+                  {t.exportPdf}
                 </button>
               )}
             </div>
@@ -1210,7 +1498,7 @@ export default function AdminOverview() {
                     <AlertCircle className="w-8 h-8" />
                     <span className="text-xs font-bold uppercase tracking-wider">{reportsError}</span>
                   </div>
-                ) : !reportsData || (Array.isArray(reportsData) && reportsData.length === 0) ? (
+                ) : isModalReportEmpty ? (
                   <div className="h-full flex flex-col items-center justify-center text-slate-400 py-16">
                     <FileText className="w-12 h-12 text-slate-300 dark:text-slate-700 mb-2" />
                     <span className="text-xs font-bold uppercase tracking-wider">No records found for the selected range.</span>
@@ -1400,12 +1688,12 @@ export default function AdminOverview() {
               {/* Modal Footer Actions */}
               <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-3 shrink-0">
                 <button
-                  disabled={reportsLoading || reportsError || !reportsData || (Array.isArray(reportsData) && reportsData.length === 0)}
-                  onClick={() => downloadReportCSV(activeReport, reportsData, activeReportTitle)}
+                  disabled={reportsLoading || reportsError || isModalReportEmpty}
+                  onClick={() => downloadReportPdf(activeReport, reportsData, activeReportTitle)}
                   className="flex items-center justify-center gap-1.5 px-5 py-3 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer shadow-lg shadow-orange-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Download className="w-4 h-4" />
-                  {t.downloadCsv}
+                  {t.downloadPdf}
                 </button>
                 <button
                   onClick={() => {
