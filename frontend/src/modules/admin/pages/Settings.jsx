@@ -20,7 +20,8 @@ import toast from 'react-hot-toast';
 import AdminLayout from '../../../shared/layouts/AdminLayout';
 import { API_BASE } from '../../../shared/services/apiBase';
 import { cacheSystemSettings, normalizeSystemSettings } from '../../../shared/services/systemSettings';
-import SupportModal from '../../../shared/components/SupportModal';
+import { useNotifications } from '../../../shared/context/NotificationContext';
+import socket from '../../../shared/services/socketClient';
 import { StaffManagementContent } from './Staff';
 
 class ErrorBoundary extends React.Component {
@@ -86,6 +87,8 @@ export default function SettingsPage() {
 }
 
 function SettingsPageInner() {
+  const { addNotificationItem } = useNotifications() || {};
+
   const [activeTab, setActiveTab] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const queryTab = params.get('tab');
@@ -105,7 +108,6 @@ function SettingsPageInner() {
       }
     };
     window.addEventListener('hashchange', handleLocationChange);
-    // Also listen to popstate if react-router triggers popstate
     window.addEventListener('popstate', handleLocationChange);
     return () => {
       window.removeEventListener('hashchange', handleLocationChange);
@@ -150,8 +152,9 @@ function SettingsPageInner() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [alertMsg, setAlertMsg] = useState('');
-  const [alertType, setAlertType] = useState('error'); // 'success' | 'error'
+  const [alertType, setAlertType] = useState('error');
 
+  // Print agent states
   const [agentStatus, setAgentStatus] = useState(null);
   const [fetchingAgent, setFetchingAgent] = useState(false);
   const [testingPrint, setTestingPrint] = useState(false);
@@ -166,18 +169,27 @@ function SettingsPageInner() {
   const [selectedBill, setSelectedBill] = useState(null);
   const [savingConfig, setSavingConfig] = useState(false);
 
-  // Manual configuration inputs for KOT & Bill printers (supports different printer IPs per hotel)
-  const [kotMode, setKotMode] = useState('discovered'); // 'discovered' | 'custom'
+  const [kotMode, setKotMode] = useState('discovered');
   const [kotCustomIp, setKotCustomIp] = useState('');
   const [kotCustomPort, setKotCustomPort] = useState('9100');
 
-  const [billMode, setBillMode] = useState('discovered'); // 'discovered' | 'custom'
+  const [billMode, setBillMode] = useState('discovered');
   const [billCustomIp, setBillCustomIp] = useState('');
   const [billCustomPort, setBillCustomPort] = useState('9100');
 
-  // Dynamic custom print agent download states
   const [agentDownloadPassword, setAgentDownloadPassword] = useState('');
   const [generatingAgent, setGeneratingAgent] = useState(false);
+
+  // Help Desk states
+  const [ticketSubject, setTicketSubject] = useState('');
+  const [ticketCategory, setTicketCategory] = useState('Technical Issue');
+  const [ticketPriority, setTicketPriority] = useState('Normal');
+  const [ticketMessage, setTicketMessage] = useState('');
+  const [sendingTicket, setSendingTicket] = useState(false);
+  const [helpdeskMsg, setHelpdeskMsg] = useState('');
+  const [helpdeskMsgType, setHelpdeskMsgType] = useState('success');
+  const [myTickets, setMyTickets] = useState([]);
+  const [loadingTickets, setLoadingTickets] = useState(false);
 
   const adminUser = useMemo(() => {
     try {
@@ -193,7 +205,7 @@ function SettingsPageInner() {
     try {
       const token = localStorage.getItem('mejwani_admin_jwt');
       const resp = await fetch(`${API_BASE}/print-agent/status`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` }
       });
       const data = await resp.json();
       if (resp.ok && data && data.success) {
@@ -253,7 +265,6 @@ function SettingsPageInner() {
         setPrintersError(data?.message || 'Failed to retrieve printer list from local agent.');
       }
     } catch (err) {
-      // Print agent not running — expected if agent not installed; show user-friendly message silently
       setPrintersError('Could not connect to local print agent. Please ensure the agent is running.');
     } finally {
       setLoadingPrinters(false);
@@ -267,7 +278,7 @@ function SettingsPageInner() {
       const resp = await fetch(`${API_BASE}/print-agent/config`, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${token}`,
+          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
@@ -277,8 +288,8 @@ function SettingsPageInner() {
       const data = await resp.json();
       if (resp.ok && data.success) {
         toast.success('✅ Printer configuration saved successfully.', { duration: 3000 });
-        const adminUser = JSON.parse(localStorage.getItem('mejwani_admin_user') || '{}');
-        const hotelId = adminUser.hotel_id || localStorage.getItem('mejwani_hotel_id') || '';
+        const userObj = JSON.parse(localStorage.getItem('mejwani_admin_user') || '{}');
+        const hotelId = userObj.hotel_id || localStorage.getItem('mejwani_hotel_id') || '';
         if (hotelId) {
           localStorage.setItem(`mejwani_printer_config_${hotelId}`, JSON.stringify({ kot, bill }));
         }
@@ -338,7 +349,7 @@ function SettingsPageInner() {
       const response = await fetch(`${API_BASE}/print-agent/download-custom`, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${token}`,
+          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({ password: agentDownloadPassword })
@@ -353,7 +364,7 @@ function SettingsPageInner() {
         a.click();
         a.remove();
         toast.success('✅ Custom print agent package generated successfully.');
-        setAgentDownloadPassword(''); // Clear password
+        setAgentDownloadPassword('');
       } else {
         const data = await response.json();
         toast.error(`❌ Failed: ${data.message || 'Invalid password.'}`);
@@ -372,8 +383,8 @@ function SettingsPageInner() {
       const token = localStorage.getItem('mejwani_admin_jwt');
       const resp = await fetch(`${API_BASE}/print-agent/test-print`, {
         method: 'POST',
-        headers: { 
-          'Authorization': `Bearer ${token}`,
+        headers: {
+          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json'
         }
       });
@@ -399,8 +410,8 @@ function SettingsPageInner() {
       const token = localStorage.getItem('mejwani_admin_jwt');
       const resp = await fetch(`${API_BASE}/print-agent/clear-pending`, {
         method: 'POST',
-        headers: { 
-          'Authorization': `Bearer ${token}`,
+        headers: {
+          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json'
         }
       });
@@ -424,7 +435,7 @@ function SettingsPageInner() {
     try {
       const token = localStorage.getItem('mejwani_admin_jwt');
       const resp = await fetch(`${API_BASE}/print-agent/failed-jobs`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` }
       });
       const data = await resp.json();
       if (resp.ok && data.success) {
@@ -442,8 +453,8 @@ function SettingsPageInner() {
       const token = localStorage.getItem('mejwani_admin_jwt');
       const resp = await fetch(`${API_BASE}/print-agent/retry-job`, {
         method: 'POST',
-        headers: { 
-          'Authorization': `Bearer ${token}`,
+        headers: {
+          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({ jobId })
@@ -469,6 +480,113 @@ function SettingsPageInner() {
       fetchFailedJobs();
     }
   }, [activeTab]);
+
+  const fetchMyTickets = async () => {
+    setLoadingTickets(true);
+    try {
+      const token = localStorage.getItem('mejwani_admin_jwt');
+      const hotelId = adminUser.hotel_id || localStorage.getItem('mejwani_hotel_id') || '';
+      const resp = await fetch(`${API_BASE}/support/tickets?hotelId=${encodeURIComponent(hotelId)}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await resp.json();
+      if (resp.ok && data.success) {
+        setMyTickets(Array.isArray(data.tickets) ? data.tickets : Array.isArray(data.data) ? data.data : []);
+      }
+    } catch (err) {
+      console.error('Failed to fetch tickets:', err);
+    } finally {
+      setLoadingTickets(false);
+    }
+  };
+
+  React.useEffect(() => {
+    if (activeTab === 'helpdesk') {
+      fetchMyTickets();
+    }
+  }, [activeTab]);
+
+  const handleSendSupportTicket = async (e) => {
+    e.preventDefault();
+    if (!ticketSubject.trim() || !ticketMessage.trim()) {
+      setHelpdeskMsgType('error');
+      setHelpdeskMsg('Please enter both subject and message.');
+      return;
+    }
+
+    setSendingTicket(true);
+    setHelpdeskMsg('');
+    try {
+      const token = localStorage.getItem('mejwani_admin_jwt');
+      const hotelId = adminUser.hotel_id || localStorage.getItem('mejwani_hotel_id') || null;
+      const hotelName = branding.name || adminUser.hotel_name || 'Mejwani Hotel';
+
+      const resp = await fetch(`${API_BASE}/support/tickets`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          hotelId,
+          hotel_id: hotelId,
+          hotelName,
+          hotel_name: hotelName,
+          subject: ticketSubject.trim(),
+          category: ticketCategory,
+          priority: ticketPriority,
+          message: ticketMessage.trim(),
+          status: 'Open'
+        })
+      });
+
+      const data = await resp.json();
+      if (resp.ok && data.success !== false) {
+        const createdTicket = data.ticket || data.data || {
+          id: Date.now(),
+          hotel_id: hotelId,
+          hotel_name: hotelName,
+          subject: ticketSubject.trim(),
+          category: ticketCategory,
+          priority: ticketPriority,
+          message: ticketMessage.trim(),
+          status: 'Open',
+          created_at: new Date().toISOString()
+        };
+
+        const ticketNum = createdTicket.ticket_number || `SUP-${1000 + (createdTicket.id || 0)}`;
+
+        if (addNotificationItem) {
+          addNotificationItem({
+            id: `support-${createdTicket.id || Date.now()}`,
+            type: 'support',
+            title: `Ticket Sent (${ticketNum})`,
+            message: `💬 ${createdTicket.subject} — ${createdTicket.message}`,
+            targetRoute: '/admin/settings?tab=helpdesk'
+          });
+        }
+
+        socket.emit('new-support-ticket', createdTicket);
+        window.dispatchEvent(new CustomEvent('mejwani:new-ticket', { detail: createdTicket }));
+
+        toast.success('Support ticket sent to Super Admin!');
+        setHelpdeskMsgType('success');
+        setHelpdeskMsg('Ticket sent successfully! It is now visible in Super Admin Support Center.');
+        setTicketSubject('');
+        setTicketMessage('');
+        fetchMyTickets();
+      } else {
+        setHelpdeskMsgType('error');
+        setHelpdeskMsg(data.message || 'Failed to send support ticket.');
+      }
+    } catch (err) {
+      console.error('Failed to send ticket:', err);
+      setHelpdeskMsgType('error');
+      setHelpdeskMsg('Unable to reach server. Please check backend connection.');
+    } finally {
+      setSendingTicket(false);
+    }
+  };
 
   const isAgentOnline = agentStatus?.isAgentOnline || (agentStatus?.status === 'ONLINE' && agentStatus?.is_online);
 
@@ -542,14 +660,13 @@ function SettingsPageInner() {
     { id: 'helpdesk', label: 'Help Desk', icon: MessageSquare },
   ];
 
-  // Load current system settings on mount
   React.useEffect(() => {
     (async () => {
       setSettingsLoading(true);
       try {
         const token = localStorage.getItem('mejwani_admin_jwt');
         const resp = await fetch(`${API_BASE}/admin/system-settings`, {
-          headers: { 'Authorization': `Bearer ${token}` }
+          headers: { Authorization: `Bearer ${token}` }
         });
         const data = await resp.json();
         if (resp.ok && data.success && data.data) {
@@ -559,21 +676,20 @@ function SettingsPageInner() {
           const captain = normalized.captain || {};
           const social = normalized.socialMedia || {};
           const print = normalized.printing || {};
-          setBranding((prev) => ({...prev, ...b}));
-          setBillingSettings((prev) => ({...prev, ...bill}));
-          setCaptainSettings((prev) => ({...prev, ...captain}));
-          setSocialMedia((prev) => ({...prev, ...social}));
-          setPrintingSettings((prev) => ({...prev, ...print}));
+          setBranding((prev) => ({ ...prev, ...b }));
+          setBillingSettings((prev) => ({ ...prev, ...bill }));
+          setCaptainSettings((prev) => ({ ...prev, ...captain }));
+          setSocialMedia((prev) => ({ ...prev, ...social }));
+          setPrintingSettings((prev) => ({ ...prev, ...print }));
         } else {
-          // try to read cache
           const cached = localStorage.getItem('mejwani_settings');
           if (cached) {
             const parsed = normalizeSystemSettings(JSON.parse(cached));
-            setBranding((prev) => ({...prev, ...(parsed.branding||{})}));
-            setBillingSettings((prev) => ({...prev, ...(parsed.billing||{})}));
-            setCaptainSettings((prev) => ({...prev, ...(parsed.captain||{})}));
-            setSocialMedia((prev) => ({...prev, ...(parsed.socialMedia||{})}));
-            setPrintingSettings((prev) => ({...prev, ...(parsed.printing||{})}));
+            setBranding((prev) => ({ ...prev, ...(parsed.branding || {}) }));
+            setBillingSettings((prev) => ({ ...prev, ...(parsed.billing || {}) }));
+            setCaptainSettings((prev) => ({ ...prev, ...(parsed.captain || {}) }));
+            setSocialMedia((prev) => ({ ...prev, ...(parsed.socialMedia || {}) }));
+            setPrintingSettings((prev) => ({ ...prev, ...(parsed.printing || {}) }));
           }
         }
       } catch (e) {
@@ -581,11 +697,11 @@ function SettingsPageInner() {
         const cached = localStorage.getItem('mejwani_settings');
         if (cached) {
           const parsed = normalizeSystemSettings(JSON.parse(cached));
-          setBranding((prev) => ({...prev, ...(parsed.branding||{})}));
-          setBillingSettings((prev) => ({...prev, ...(parsed.billing||{})}));
-          setCaptainSettings((prev) => ({...prev, ...(parsed.captain||{})}));
-          setSocialMedia((prev) => ({...prev, ...(parsed.socialMedia||{})}));
-          setPrintingSettings((prev) => ({...prev, ...(parsed.printing||{})}));
+          setBranding((prev) => ({ ...prev, ...(parsed.branding || {}) }));
+          setBillingSettings((prev) => ({ ...prev, ...(parsed.billing || {}) }));
+          setCaptainSettings((prev) => ({ ...prev, ...(parsed.captain || {}) }));
+          setSocialMedia((prev) => ({ ...prev, ...(parsed.socialMedia || {}) }));
+          setPrintingSettings((prev) => ({ ...prev, ...(parsed.printing || {}) }));
         }
       } finally {
         setSettingsLoading(false);
@@ -598,10 +714,16 @@ function SettingsPageInner() {
     setSettingsMsg('');
     try {
       const token = localStorage.getItem('mejwani_admin_jwt');
-      const payload = normalizeSystemSettings({ branding, billing: billingSettings, captain: captainSettings, socialMedia, printing: printingSettings });
+      const payload = normalizeSystemSettings({
+        branding,
+        billing: billingSettings,
+        captain: captainSettings,
+        socialMedia,
+        printing: printingSettings
+      });
       const resp = await fetch(`${API_BASE}/admin/system-settings`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(payload)
       });
       const data = await resp.json();
@@ -657,7 +779,7 @@ function SettingsPageInner() {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          Authorization: `Bearer ${token}`
         },
         body: JSON.stringify({
           currentPassword,
@@ -681,7 +803,6 @@ function SettingsPageInner() {
       setLoading(false);
       setAlertType('success');
       setAlertMsg('Password updated successfully! Future logins require your new password.');
-
     } catch (error) {
       console.error('Error updating password:', error);
       setLoading(false);
@@ -704,7 +825,10 @@ function SettingsPageInner() {
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-semibold">
             We encountered an error loading your restaurant configuration details. Please verify your connection to the server and retry.
           </p>
-          <button onClick={() => window.location.reload()} className="px-6 py-2.5 bg-primary text-white rounded-xl font-bold text-xs hover:scale-105 active:scale-95 transition-all">
+          <button
+            onClick={() => window.location.reload()}
+            className="px-6 py-2.5 bg-primary text-white rounded-xl font-bold text-xs hover:scale-105 active:scale-95 transition-all"
+          >
             Retry Loading Page
           </button>
         </div>
@@ -728,8 +852,8 @@ function SettingsPageInner() {
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
                 className={`w-full flex items-center gap-4 px-6 py-4 rounded-2xl transition-all duration-300 font-black text-sm
-                  ${activeTab === tab.id 
-                    ? 'bg-primary text-white shadow-xl shadow-primary/20' 
+                  ${activeTab === tab.id
+                    ? 'bg-primary text-white shadow-xl shadow-primary/20'
                     : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5'}
                 `}
               >
@@ -762,21 +886,21 @@ function SettingsPageInner() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">Restaurant Name</label>
-                    <input disabled={settingsLoading} value={branding.name} onChange={(e) => setBranding({...branding, name: e.target.value})} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
+                    <input disabled={settingsLoading} value={branding.name} onChange={(e) => setBranding({ ...branding, name: e.target.value })} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
                   </div>
                   <div className="space-y-2 md:col-span-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">Address</label>
-                    <textarea disabled={settingsLoading} rows="3" value={branding.address} onChange={(e) => setBranding({...branding, address: e.target.value})} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
+                    <textarea disabled={settingsLoading} rows="3" value={branding.address} onChange={(e) => setBranding({ ...branding, address: e.target.value })} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
                   </div>
 
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">Phone Number</label>
-                    <input disabled={settingsLoading} value={branding.phone} onChange={(e) => setBranding({...branding, phone: e.target.value})} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
+                    <input disabled={settingsLoading} value={branding.phone} onChange={(e) => setBranding({ ...branding, phone: e.target.value })} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
                   </div>
 
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">KOT Print Title</label>
-                    <input disabled={settingsLoading} value={printingSettings.kotTitle} onChange={(e) => setPrintingSettings({...printingSettings, kotTitle: e.target.value})} placeholder="e.g. KITCHEN ORDER TICKET" className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
+                    <input disabled={settingsLoading} value={printingSettings.kotTitle} onChange={(e) => setPrintingSettings({ ...printingSettings, kotTitle: e.target.value })} placeholder="e.g. KITCHEN ORDER TICKET" className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
                   </div>
                 </div>
 
@@ -799,25 +923,25 @@ function SettingsPageInner() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">GST Number</label>
-                    <input disabled={settingsLoading} value={billingSettings.gstNumber} onChange={(e) => setBillingSettings({...billingSettings, gstNumber: e.target.value})} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
+                    <input disabled={settingsLoading} value={billingSettings.gstNumber} onChange={(e) => setBillingSettings({ ...billingSettings, gstNumber: e.target.value })} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
                   </div>
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">CGST (%)</label>
-                    <input disabled={settingsLoading} type="number" min="0" max="100" step="0.01" value={billingSettings.cgst} onChange={(e) => setBillingSettings({...billingSettings, cgst: e.target.value})} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
+                    <input disabled={settingsLoading} type="number" min="0" max="100" step="0.01" value={billingSettings.cgst} onChange={(e) => setBillingSettings({ ...billingSettings, cgst: e.target.value })} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
                   </div>
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">SGST (%)</label>
-                    <input disabled={settingsLoading} type="number" min="0" max="100" step="0.01" value={billingSettings.sgst} onChange={(e) => setBillingSettings({...billingSettings, sgst: e.target.value})} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
+                    <input disabled={settingsLoading} type="number" min="0" max="100" step="0.01" value={billingSettings.sgst} onChange={(e) => setBillingSettings({ ...billingSettings, sgst: e.target.value })} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
                   </div>
 
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">Service Charge (%)</label>
-                    <input disabled={settingsLoading} type="number" min="0" max="100" step="0.01" value={billingSettings.serviceCharge} onChange={(e) => setBillingSettings({...billingSettings, serviceCharge: e.target.value})} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
+                    <input disabled={settingsLoading} type="number" min="0" max="100" step="0.01" value={billingSettings.serviceCharge} onChange={(e) => setBillingSettings({ ...billingSettings, serviceCharge: e.target.value })} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
                   </div>
 
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">Currency Symbol</label>
-                    <input disabled={settingsLoading} value={billingSettings.currencySymbol} onChange={(e) => setBillingSettings({...billingSettings, currencySymbol: e.target.value})} maxLength={4} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
+                    <input disabled={settingsLoading} value={billingSettings.currencySymbol} onChange={(e) => setBillingSettings({ ...billingSettings, currencySymbol: e.target.value })} maxLength={4} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
                   </div>
                 </div>
 
@@ -850,7 +974,7 @@ function SettingsPageInner() {
 
                 <div className="max-w-xl space-y-2">
                   <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">Captain Name</label>
-                  <input disabled={settingsLoading} value={captainSettings.name} onChange={(e) => setCaptainSettings({...captainSettings, name: e.target.value})} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
+                  <input disabled={settingsLoading} value={captainSettings.name} onChange={(e) => setCaptainSettings({ ...captainSettings, name: e.target.value })} className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
                 </div>
 
                 <div className="pt-6 flex justify-end">
@@ -885,7 +1009,6 @@ function SettingsPageInner() {
                 )}
 
                 <form onSubmit={handlePasswordChange} className="space-y-6 max-w-xl">
-                  {/* Current Password */}
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">
                       Current Password
@@ -909,7 +1032,6 @@ function SettingsPageInner() {
                     </div>
                   </div>
 
-                  {/* New Password */}
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">
                       New Password (minimum 8 characters)
@@ -933,7 +1055,6 @@ function SettingsPageInner() {
                     </div>
                   </div>
 
-                  {/* Confirm Password */}
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">
                       Confirm New Password
@@ -991,14 +1112,14 @@ function SettingsPageInner() {
                     </div>
                     <div>
                       <h4 className="text-xl font-black text-slate-900 dark:text-white">Printer Configuration</h4>
-                      <p className="text-xs text-slate-500 dark:text-white/40 font-bold mt-1 uppercase tracking-widest">Windows Print Agent & Hardware settings</p>
+                      <p className="text-xs text-slate-500 dark:text-white/40 font-bold mt-1 uppercase tracking-widest">Windows Print Agent &amp; Hardware settings</p>
                     </div>
                   </div>
-                  <button 
+                  <button
                     onClick={() => {
                       fetchAgentStatus();
                       fetchLocalPrinters();
-                    }} 
+                    }}
                     disabled={fetchingAgent || loadingPrinters}
                     className="p-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-slate-500 hover:bg-slate-50 dark:hover:bg-white/5 transition"
                     title="Refresh status & scan printers"
@@ -1008,9 +1129,8 @@ function SettingsPageInner() {
                 </div>
 
                 <div className="grid gap-6 md:grid-cols-2">
-                  {/* Status Card */}
                   <div className="p-6 rounded-2xl border border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-white/[0.02]">
-                    <h5 className="font-black text-slate-900 dark:text-white text-sm mb-4">Connection & Heartbeat</h5>
+                    <h5 className="font-black text-slate-900 dark:text-white text-sm mb-4">Connection &amp; Heartbeat</h5>
                     <div className="space-y-3">
                       <div className="flex justify-between items-center text-xs">
                         <span className="text-slate-500">Agent Status</span>
@@ -1023,7 +1143,7 @@ function SettingsPageInner() {
                             agentStatus?.status === 'ONLINE' && agentStatus?.is_online
                               ? 'bg-emerald-500 animate-pulse'
                               : 'bg-slate-400'
-                          }`}></span>
+                          }`} />
                           {agentStatus?.status === 'ONLINE' && agentStatus?.is_online
                             ? `ONLINE (v${agentStatus?.version || ''})`
                             : 'OFFLINE'}
@@ -1054,10 +1174,9 @@ function SettingsPageInner() {
                     </div>
                   </div>
 
-                  {/* Configured Hardware / Dropdown Card */}
                   <div className="p-6 rounded-2xl border border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-white/[0.02]">
                     <h5 className="font-black text-slate-900 dark:text-white text-sm mb-4">Hardware Mappings</h5>
-                    
+
                     {loadingPrinters ? (
                       <div className="h-32 flex flex-col items-center justify-center gap-2 text-xs font-black text-slate-400 uppercase tracking-widest">
                         <Loader2 className="w-5 h-5 animate-spin text-primary" />
@@ -1070,9 +1189,8 @@ function SettingsPageInner() {
                           Retry Scan
                         </button>
                       </div>
-                                        ) : (
+                    ) : (
                       <div className="space-y-4">
-                        {/* KOT PRINTER MAPPING */}
                         <div className="space-y-2">
                           <div className="flex justify-between items-center">
                             <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">KOT Printer</label>
@@ -1153,7 +1271,6 @@ function SettingsPageInner() {
                           )}
                         </div>
 
-                        {/* BILL PRINTER MAPPING */}
                         <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-white/5">
                           <div className="flex justify-between items-center">
                             <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">Bill Printer</label>
@@ -1248,7 +1365,6 @@ function SettingsPageInner() {
                   </div>
                 </div>
 
-                {/* Onboarding Guide Card */}
                 <div className="p-6 rounded-2xl border border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-white/[0.02] space-y-4">
                   <h5 className="font-black text-slate-900 dark:text-white text-sm">Mejwani Print Agent Installation</h5>
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
@@ -1301,12 +1417,11 @@ function SettingsPageInner() {
                   </div>
                 </div>
 
-                {/* Failed Print Queue Card */}
                 <div className="p-6 rounded-2xl border border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-white/[0.02] space-y-4">
                   <div className="flex items-center justify-between">
                     <h5 className="font-black text-slate-900 dark:text-white text-sm">Failed Print Queue</h5>
-                    <button 
-                      onClick={fetchFailedJobs} 
+                    <button
+                      onClick={fetchFailedJobs}
                       disabled={loadingFailed}
                       className="text-slate-500 hover:text-slate-900 dark:text-white/40 dark:hover:text-white text-xs font-bold flex items-center gap-1 transition"
                     >
@@ -1314,7 +1429,7 @@ function SettingsPageInner() {
                       Refresh Log
                     </button>
                   </div>
-                  
+
                   {loadingFailed ? (
                     <div className="py-4 text-center text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center justify-center gap-2">
                       <Loader2 className="w-4 h-4 animate-spin text-primary" />
@@ -1380,11 +1495,11 @@ function SettingsPageInner() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-2 md:col-span-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">Instagram URL</label>
-                    <input disabled={settingsLoading} value={socialMedia.instagramUrl} onChange={(e) => setSocialMedia({...socialMedia, instagramUrl: e.target.value})} placeholder="https://instagram.com/your-hotel" className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
+                    <input disabled={settingsLoading} value={socialMedia.instagramUrl} onChange={(e) => setSocialMedia({ ...socialMedia, instagramUrl: e.target.value })} placeholder="https://instagram.com/your-hotel" className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
                   </div>
                   <div className="space-y-2 md:col-span-2">
                     <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">Google Business URL (Reviews)</label>
-                    <input disabled={settingsLoading} value={socialMedia.googleBusinessUrl} onChange={(e) => setSocialMedia({...socialMedia, googleBusinessUrl: e.target.value})} placeholder="https://g.page/r/your-hotel/review" className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
+                    <input disabled={settingsLoading} value={socialMedia.googleBusinessUrl} onChange={(e) => setSocialMedia({ ...socialMedia, googleBusinessUrl: e.target.value })} placeholder="https://g.page/r/your-hotel/review" className="w-full px-5 py-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-slate-800 dark:text-white placeholder-slate-400/60 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:border-primary transition-all" />
                   </div>
                 </div>
 
@@ -1398,8 +1513,146 @@ function SettingsPageInner() {
             )}
 
             {activeTab === 'helpdesk' && (
-              <div className="p-4 sm:p-8 md:p-10 space-y-8 animate-in fade-in slide-in-from-right-4 duration-300 flex justify-center">
-                <SupportModal isOpen={true} onClose={() => setActiveTab('profile')} />
+              <div className="p-6 sm:p-10 space-y-8 animate-in fade-in slide-in-from-right-4 duration-300">
+                <div className="flex items-center justify-between pb-6 border-b border-slate-100 dark:border-white/5">
+                  <div className="flex items-center gap-5">
+                    <div className="w-16 h-16 bg-primary/10 rounded-[1.5rem] flex items-center justify-center ring-4 ring-primary/5">
+                      <MessageSquare className="w-8 h-8 text-primary" />
+                    </div>
+                    <div>
+                      <h4 className="text-xl font-black text-slate-900 dark:text-white">Help Desk &amp; Support</h4>
+                      <p className="text-xs text-slate-500 dark:text-white/40 font-bold mt-1 uppercase tracking-widest">
+                        Send direct support tickets to Super Admin
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={fetchMyTickets}
+                    disabled={loadingTickets}
+                    className="p-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-slate-500 hover:bg-slate-50 dark:hover:bg-white/5 transition"
+                    title="Refresh tickets"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${loadingTickets ? 'animate-spin' : ''}`} />
+                  </button>
+                </div>
+
+                {helpdeskMsg && (
+                  <div
+                    className={`p-4 rounded-2xl text-xs font-bold border ${
+                      helpdeskMsgType === 'success'
+                        ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-rose-500/10 border-rose-500/25 text-rose-500'
+                    }`}
+                  >
+                    {helpdeskMsg}
+                  </div>
+                )}
+
+                <form onSubmit={handleSendSupportTicket} className="space-y-5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div className="space-y-2 md:col-span-2">
+                      <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">
+                        Subject
+                      </label>
+                      <input
+                        required
+                        value={ticketSubject}
+                        onChange={(e) => setTicketSubject(e.target.value)}
+                        placeholder="e.g. Thermal Bill Printer Not Responding"
+                        className="w-full px-5 py-3.5 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">
+                        Category
+                      </label>
+                      <select
+                        value={ticketCategory}
+                        onChange={(e) => setTicketCategory(e.target.value)}
+                        className="w-full px-5 py-3.5 bg-slate-50 dark:bg-[#141414] border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                      >
+                        <option value="Technical Issue">Technical Issue</option>
+                        <option value="Printer & KOT">Printer &amp; KOT</option>
+                        <option value="Billing & Subscription">Billing &amp; Subscription</option>
+                        <option value="Account & Access">Account &amp; Access</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">
+                        Priority
+                      </label>
+                      <select
+                        value={ticketPriority}
+                        onChange={(e) => setTicketPriority(e.target.value)}
+                        className="w-full px-5 py-3.5 bg-slate-50 dark:bg-[#141414] border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                      >
+                        <option value="Low">Low</option>
+                        <option value="Normal">Normal</option>
+                        <option value="High">High</option>
+                        <option value="Urgent">Urgent</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-2 md:col-span-2">
+                      <label className="text-[10px] font-black text-slate-500 dark:text-white/60 uppercase tracking-widest ml-1">
+                        Message / Issue Details
+                      </label>
+                      <textarea
+                        required
+                        rows="4"
+                        value={ticketMessage}
+                        onChange={(e) => setTicketMessage(e.target.value)}
+                        placeholder="Describe your issue clearly so Super Admin can resolve it quickly..."
+                        className="w-full px-5 py-3.5 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={sendingTicket}
+                      className="flex items-center gap-2 px-8 py-3.5 bg-primary text-white rounded-2xl font-black text-sm shadow-xl shadow-primary/20 hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-60 cursor-pointer"
+                    >
+                      {sendingTicket ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquare className="w-4 h-4" />}
+                      {sendingTicket ? 'Sending Ticket...' : 'Send to Super Admin'}
+                    </button>
+                  </div>
+                </form>
+
+                <div className="pt-6 border-t border-slate-100 dark:border-white/5 space-y-3">
+                  <h5 className="text-xs font-black uppercase tracking-wider text-slate-400">Submitted Tickets</h5>
+                  {loadingTickets ? (
+                    <p className="text-xs text-slate-400">Loading tickets...</p>
+                  ) : myTickets.length === 0 ? (
+                    <p className="text-xs text-slate-400 italic">No tickets submitted yet.</p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {myTickets.map((tk, idx) => (
+                        <div
+                          key={tk.id || idx}
+                          className="p-4 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.02] flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                        >
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-black text-primary">
+                                {tk.ticket_number || `SUP-${1000 + (tk.id || idx)}`}
+                              </span>
+                              <span className="text-sm font-bold text-slate-900 dark:text-white">{tk.subject}</span>
+                            </div>
+                            <p className="text-xs text-slate-500 mt-1">{tk.message}</p>
+                          </div>
+                          <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase bg-amber-500/10 text-amber-600 dark:text-amber-300 w-fit">
+                            {tk.status || 'Open'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 

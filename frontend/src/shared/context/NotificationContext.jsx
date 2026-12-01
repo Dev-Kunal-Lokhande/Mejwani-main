@@ -40,6 +40,13 @@ const getToastTheme = (type) => {
         label: 'NEW ORDER',
         icon: '🛎️',
       };
+    case 'support':
+      return {
+        border: 'border-blue-500/40',
+        badge: 'bg-blue-500/15 text-blue-400',
+        label: 'SUPPORT MESSAGE',
+        icon: '💬',
+      };
     case 'error':
       return {
         border: 'border-red-500/40',
@@ -109,7 +116,7 @@ export function NotificationProvider({ children }) {
     } catch {}
   }, [notifications]);
 
-  const addNotificationItem = (item) => {
+  const addNotificationItem = useCallback((item) => {
     setNotifications((prev) => {
       if (prev.some((n) => n.id === item.id)) return prev;
       return [
@@ -121,7 +128,7 @@ export function NotificationProvider({ children }) {
         ...prev,
       ].slice(0, 30);
     });
-  };
+  }, []);
 
   const markAsRead = (id) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: false } : n)));
@@ -219,7 +226,9 @@ export function NotificationProvider({ children }) {
 
     playChime();
 
-    if (item.customSpeech) {
+    if (item.silentSpeech) {
+      // Skip voice announcement for support messages
+    } else if (item.customSpeech) {
       speakText(item.customSpeech);
     } else {
       await playServiceRequestSound(item.cleanTableName, item.requestLabel, item.extra);
@@ -351,12 +360,62 @@ export function NotificationProvider({ children }) {
       processQueue.current();
     };
 
+    const handleSupportEvent = (ticket, eventLabel = 'Support Ticket') => {
+      if (!ticket) return;
+      if (!isAdmin()) return;
+
+      const ticketNum = ticket.ticket_number || (ticket.id ? `SUP-${1000 + ticket.id}` : 'SUP');
+      const dedupKey = `support-${ticket.id || ticketNum}-${ticket.status || 'open'}-${ticket.updated_at || ticket.created_at || ''}`;
+      if (isAlreadyProcessed(dedupKey)) return;
+      markProcessed(dedupKey);
+
+      const subjectText = ticket.subject || 'Help Desk Update';
+      const detailText = ticket.reply || ticket.admin_reply || ticket.message || `Status: ${ticket.status || 'Open'}`;
+      const titleText = `${eventLabel} (${ticketNum})`;
+      const messageText = `${subjectText} — ${detailText}`;
+
+      addNotificationItem({
+        id: dedupKey,
+        type: 'support',
+        title: titleText,
+        message: `💬 ${messageText}`,
+        targetRoute: '/admin/settings?tab=helpdesk',
+      });
+
+      requestQueue.current.push({
+        requestId: dedupKey,
+        toastType: 'support',
+        title: titleText,
+        icon: '💬',
+        message: messageText,
+        silentSpeech: true,
+      });
+
+      processQueue.current();
+    };
+
+    const handleNewSupportTicket = (ticket) => {
+      handleSupportEvent(ticket, 'Ticket Sent to Super Admin');
+    };
+
+    const handleTicketStatusUpdated = (ticket) => {
+      handleSupportEvent(ticket, `Ticket ${ticket?.status || 'Updated'}`);
+    };
+
+    const handleLocalTicketDispatch = (e) => {
+      if (e?.detail) {
+        handleSupportEvent(e.detail, 'Ticket Sent to Super Admin');
+      }
+    };
+
     let bc = null;
     try {
       bc = new BroadcastChannel('mejwani_realtime_alerts');
       bc.onmessage = (event) => {
         if (event.data?.type === 'ORDER_READY') {
           handleOrderReady(event.data.payload);
+        } else if (event.data?.type === 'SUPPORT_TICKET') {
+          handleSupportEvent(event.data.payload, event.data.label || 'Support Message');
         }
       };
     } catch {}
@@ -375,6 +434,11 @@ export function NotificationProvider({ children }) {
     socket.on('order-ready', handleOrderReady);
     socket.on('order-updated', handleOrderReady);
     socket.on('new-order', handleNewOrder);
+    socket.on('new-support-ticket', handleNewSupportTicket);
+    socket.on('ticket-status-updated', handleTicketStatusUpdated);
+    socket.on('support-reply', handleTicketStatusUpdated);
+    window.addEventListener('mejwani:new-ticket', handleLocalTicketDispatch);
+
     if (typeof socket.onAny === 'function') {
       socket.onAny(handleAnySocketEvent);
     }
@@ -385,12 +449,16 @@ export function NotificationProvider({ children }) {
       socket.off('order-ready', handleOrderReady);
       socket.off('order-updated', handleOrderReady);
       socket.off('new-order', handleNewOrder);
+      socket.off('new-support-ticket', handleNewSupportTicket);
+      socket.off('ticket-status-updated', handleTicketStatusUpdated);
+      socket.off('support-reply', handleTicketStatusUpdated);
+      window.removeEventListener('mejwani:new-ticket', handleLocalTicketDispatch);
       if (typeof socket.offAny === 'function') {
         socket.offAny(handleAnySocketEvent);
       }
       if (bc) bc.close();
     };
-  }, []);
+  }, [addNotificationItem]);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
 
@@ -399,6 +467,7 @@ export function NotificationProvider({ children }) {
       value={{
         notifications,
         unreadCount,
+        addNotificationItem,
         markAsRead,
         markAllAsRead,
         clearNotifications,
