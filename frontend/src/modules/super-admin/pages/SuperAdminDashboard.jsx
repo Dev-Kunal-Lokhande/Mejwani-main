@@ -1,22 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   Activity,
   Building2,
-  ChevronRight,
-  CloudDownload,
   CreditCard,
   DatabaseBackup,
   FileText,
   Hotel,
-  LockKeyhole,
   LogOut,
   Moon,
   RefreshCw,
   Search,
   Settings,
-  ShieldAlert,
   Sparkles,
   Sun,
   UserCog,
@@ -25,20 +21,15 @@ import {
   Plus,
   Eye,
   Trash,
-  Mail,
   Sliders,
-  AlertCircle,
   Database,
-  Globe,
-  CheckCircle,
-  AlertTriangle,
   Printer,
-  Copy,
-  Check,
   Edit,
   X,
   Upload,
-  Bell
+  Bell,
+  LifeBuoy,
+  Download,
 } from 'lucide-react';
 import {
   Area,
@@ -58,14 +49,32 @@ import { BACKEND_BASE } from '../../../shared/services/apiBase';
 import CreateHotelModal from '../components/CreateHotelModal';
 import SupportCenterPanel from '../components/SupportCenterPanel';
 import socket from '../../../shared/services/socketClient';
-import { LifeBuoy } from 'lucide-react';
+import { generateMejwaniPdfReport } from '../utils/mejwaniPdfReport';
 
 const fallbackDashboard = {
-  metrics: { totalHotels: 0, activeHotels: 0, totalRevenue: 0, monthlyRevenue: 0, totalOrders: 0, liveActiveTables: 0, totalStaff: 0, totalCaptains: 0, customersServed: 0, systemStatus: 'Loading...' },
+  metrics: {
+    totalHotels: 0,
+    activeHotels: 0,
+    suspendedHotels: 0,
+    totalRevenue: 0,
+    monthlyRevenue: 0,
+    totalOrders: 0,
+    liveActiveTables: 0,
+    totalStaff: 0,
+    totalCaptains: 0,
+    customersServed: 0,
+    systemStatus: 'Loading...',
+  },
   revenueSeries: [],
   monthlyGrowth: [],
   aiInsights: [],
-  system: { activeUsers: 0, server: 'Loading', api: 'Loading', database: 'Loading', sockets: 'Loading' }
+  system: {
+    activeUsers: 0,
+    server: 'Loading',
+    api: 'Loading',
+    database: 'Loading',
+    sockets: 'Loading',
+  },
 };
 
 const sections = [
@@ -83,20 +92,31 @@ const sectionPathById = {
   admins: 'admins',
   billing: 'billing',
   support: 'support',
-  settings: 'settings'
+  settings: 'settings',
 };
 
-const sectionIdByPath = Object.entries(sectionPathById).reduce((acc, [id, path]) => {
-  if (path) acc[path] = id;
-  return acc;
-}, { dashboard: 'overview' });
+const sectionIdByPath = Object.entries(sectionPathById).reduce(
+  (acc, [id, path]) => {
+    if (path) acc[path] = id;
+    return acc;
+  },
+  { dashboard: 'overview' }
+);
 
 const formatCurrency = (value) =>
-  new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(value || 0);
+  new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(value || 0);
 
 const statusClass = (status) => {
-  if (['active', 'paid', 'Healthy', 'Connected', 'Operational'].includes(status)) return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300';
-  if (['suspended', 'inactive', 'failed', 'critical'].includes(status)) return 'bg-rose-500/10 text-rose-600 dark:text-rose-300';
+  if (['active', 'paid', 'Healthy', 'Connected', 'Operational'].includes(status)) {
+    return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300';
+  }
+  if (['suspended', 'inactive', 'failed', 'critical'].includes(status)) {
+    return 'bg-rose-500/10 text-rose-600 dark:text-rose-300';
+  }
   return 'bg-amber-500/10 text-amber-600 dark:text-amber-300';
 };
 
@@ -141,15 +161,18 @@ export default function SuperAdminDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
   const { isDarkMode, toggleTheme } = useTheme();
+
   const activeSection = useMemo(() => {
     const normalizedPath = location.pathname.replace(/\/+$/, '');
     const sectionPath = normalizedPath.split('/')[2] || '';
     return sectionIdByPath[sectionPath] || 'overview';
   }, [location.pathname]);
+
   const setActiveSection = (sectionId) => {
     const sectionPath = sectionPathById[sectionId] || '';
     navigate(sectionPath ? `/super-admin/${sectionPath}` : '/super-admin');
   };
+
   const [query, setQuery] = useState('');
   const [openTicketsCount, setOpenTicketsCount] = useState(0);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -174,11 +197,18 @@ export default function SuperAdminDashboard() {
     }
     return '04 Jun 2026';
   };
-  const [billing, setBilling] = useState({ plans: [], payments: [], activeHotels: [], analytics: { totalBilled: 0, pendingBilled: 0, totalInvoices: 0 } });
+
+  const [billing, setBilling] = useState({
+    plans: [],
+    payments: [],
+    activeHotels: [],
+    analytics: { totalBilled: 0, pendingBilled: 0, totalInvoices: 0 },
+  });
   const [isCreateHotelModalOpen, setIsCreateHotelModalOpen] = useState(false);
 
   // Selected Hotel details drawer
   const [selectedHotel, setSelectedHotel] = useState(null);
+
   // Edit Hotel modal states
   const [editingHotel, setEditingHotel] = useState(null);
   const [coverImageFile, setCoverImageFile] = useState(null);
@@ -234,8 +264,8 @@ export default function SuperAdminDashboard() {
       user: '',
       pass: '',
       sender_email: '',
-      secure: false
-    }
+      secure: false,
+    },
   });
 
   // Backups list
@@ -260,36 +290,23 @@ export default function SuperAdminDashboard() {
   const loadData = async () => {
     try {
       const dashboardRes = await superAdminRequest('/dashboard');
+      const dashboardData = dashboardRes?.data ?? dashboardRes ?? {};
 
-// Support direct API response and { data: ... } response
-const dashboardData = dashboardRes?.data ?? dashboardRes ?? {};
-
-setDashboard({
-  ...fallbackDashboard,
-  ...dashboardData,
-
-  metrics: {
-    ...fallbackDashboard.metrics,
-    ...(dashboardData.metrics ?? {}),
-  },
-
-  system: {
-    ...fallbackDashboard.system,
-    ...(dashboardData.system ?? {}),
-  },
-
-  revenueSeries: Array.isArray(dashboardData.revenueSeries)
-    ? dashboardData.revenueSeries
-    : [],
-
-  monthlyGrowth: Array.isArray(dashboardData.monthlyGrowth)
-    ? dashboardData.monthlyGrowth
-    : [],
-
-  aiInsights: Array.isArray(dashboardData.aiInsights)
-    ? dashboardData.aiInsights
-    : [],
-});
+      setDashboard({
+        ...fallbackDashboard,
+        ...dashboardData,
+        metrics: {
+          ...fallbackDashboard.metrics,
+          ...(dashboardData.metrics ?? {}),
+        },
+        system: {
+          ...fallbackDashboard.system,
+          ...(dashboardData.system ?? {}),
+        },
+        revenueSeries: Array.isArray(dashboardData.revenueSeries) ? dashboardData.revenueSeries : [],
+        monthlyGrowth: Array.isArray(dashboardData.monthlyGrowth) ? dashboardData.monthlyGrowth : [],
+        aiInsights: Array.isArray(dashboardData.aiInsights) ? dashboardData.aiInsights : [],
+      });
 
       const hotelsRes = await superAdminRequest('/hotels');
       setHotels(hotelsRes);
@@ -308,8 +325,8 @@ setDashboard({
 
       loadSupportCount();
     } catch (error) {
-      console.error("Failed to load dashboard data", error);
-      toast.error("Error communicating with Super Admin API");
+      console.error('Failed to load dashboard data', error);
+      toast.error('Error communicating with Super Admin API');
     }
   };
 
@@ -321,10 +338,9 @@ setDashboard({
     socket.emit('join-super-admin-room');
 
     socket.on('new-support-ticket', (ticket) => {
-      setOpenTicketsCount(prev => prev + 1);
-      setNotifications(prev => [ticket, ...prev]);
+      setOpenTicketsCount((prev) => prev + 1);
+      setNotifications((prev) => [ticket, ...prev]);
 
-      // Sound notification
       try {
         const AudioContextClass = window.AudioContext || window.webkitAudioContext;
         if (AudioContextClass) {
@@ -341,42 +357,44 @@ setDashboard({
             osc.start(ctx.currentTime + delay);
             osc.stop(ctx.currentTime + delay + duration);
           };
-          playNote(523.25, 0, 0.4);   // C5 Harmonic Tone
-          playNote(659.25, 0.15, 0.6); // E5 Harmonic Tone
+          playNote(523.25, 0, 0.4);
+          playNote(659.25, 0.15, 0.6);
         }
       } catch (soundErr) {}
 
-      // Custom toast
-      toast.custom((t) => (
-        <div
-          className={`${
-            t.visible ? 'animate-enter' : 'animate-leave'
-          } max-w-md w-full bg-slate-900 border border-red-500/30 shadow-2xl rounded-2xl pointer-events-auto flex ring-1 ring-black ring-opacity-5 p-4`}
-        >
-          <div className="flex-1 w-0">
-            <div className="flex items-start">
-              <span className="text-xl mr-3">🔴</span>
-              <div className="flex-1">
-                <p className="text-xs font-black uppercase text-red-500 tracking-wider">New Support Ticket</p>
-                <p className="text-sm font-black text-white mt-1">{ticket.hotel_name}</p>
-                <p className="text-xs font-bold text-slate-400 mt-0.5">{ticket.ticket_number || `SUP-${1000 + ticket.id}`}</p>
-                <p className="text-xs text-slate-300 mt-1.5 line-clamp-2 italic">"{ticket.subject}"</p>
+      toast.custom(
+        (t) => (
+          <div
+            className={`${
+              t.visible ? 'animate-enter' : 'animate-leave'
+            } max-w-md w-full bg-slate-900 border border-red-500/30 shadow-2xl rounded-2xl pointer-events-auto flex ring-1 ring-black ring-opacity-5 p-4`}
+          >
+            <div className="flex-1 w-0">
+              <div className="flex items-start">
+                <span className="text-xl mr-3">🔴</span>
+                <div className="flex-1">
+                  <p className="text-xs font-black uppercase text-red-500 tracking-wider">New Support Ticket</p>
+                  <p className="text-sm font-black text-white mt-1">{ticket.hotel_name}</p>
+                  <p className="text-xs font-bold text-slate-400 mt-0.5">{ticket.ticket_number || `SUP-${1000 + ticket.id}`}</p>
+                  <p className="text-xs text-slate-300 mt-1.5 line-clamp-2 italic">"{ticket.subject}"</p>
+                </div>
               </div>
             </div>
+            <div className="flex border-l border-white/10 ml-4 pl-4 items-center">
+              <button
+                onClick={() => {
+                  toast.dismiss(t.id);
+                  setActiveSection('support');
+                }}
+                className="text-xs font-black text-[#ff6b00] hover:text-[#ff6b00]/80 uppercase cursor-pointer"
+              >
+                View
+              </button>
+            </div>
           </div>
-          <div className="flex border-l border-white/10 ml-4 pl-4 items-center">
-            <button
-              onClick={() => {
-                toast.dismiss(t.id);
-                setActiveSection('support');
-              }}
-              className="text-xs font-black text-[#ff6b00] hover:text-[#ff6b00]/80 uppercase cursor-pointer"
-            >
-              View
-            </button>
-          </div>
-        </div>
-      ), { duration: 6000 });
+        ),
+        { duration: 6000 }
+      );
     });
 
     socket.on('ticket-status-updated', () => {
@@ -392,7 +410,10 @@ setDashboard({
   const filteredHotels = useMemo(() => {
     const normalizedQuery = query.toLowerCase();
     return hotels.filter((h) =>
-      [h.name, h.owner_name, h.plan, h.status, h.email, h.phone].join(' ').toLowerCase().includes(normalizedQuery)
+      [h.name, h.owner_name, h.plan, h.status, h.email, h.phone]
+        .join(' ')
+        .toLowerCase()
+        .includes(normalizedQuery)
     );
   }, [hotels, query]);
 
@@ -401,13 +422,12 @@ setDashboard({
     navigate('/super-admin/login', { replace: true });
   };
 
-  // Hotel Status Actions
   const toggleHotelStatus = async (hotel) => {
     const nextStatus = hotel.status === 'active' ? 'suspended' : 'active';
     try {
       await superAdminRequest(`/hotels/${hotel.id}`, {
         method: 'PUT',
-        body: JSON.stringify({ status: nextStatus })
+        body: JSON.stringify({ status: nextStatus }),
       });
       toast.success(`Hotel status updated to ${nextStatus}`);
       loadData();
@@ -417,10 +437,10 @@ setDashboard({
   };
 
   const deleteHotel = async (hotelId) => {
-    if (!window.confirm("Are you sure you want to delete this hotel tenant? This actions destroys all tenant data CASCADE!")) return;
+    if (!window.confirm('Are you sure you want to delete this hotel tenant? This actions destroys all tenant data CASCADE!')) return;
     try {
       await superAdminRequest(`/hotels/${hotelId}`, {
-        method: 'DELETE'
+        method: 'DELETE',
       });
       toast.success('Hotel tenant removed successfully');
       loadData();
@@ -429,13 +449,12 @@ setDashboard({
     }
   };
 
-  // Save Settings / SMTP
   const saveSettings = async (e) => {
     e.preventDefault();
     try {
       await superAdminRequest('/system-settings', {
         method: 'PUT',
-        body: JSON.stringify(settings)
+        body: JSON.stringify(settings),
       });
       toast.success('System parameters saved successfully!');
       loadData();
@@ -444,7 +463,6 @@ setDashboard({
     }
   };
 
-  // Backups
   const handleCreateBackup = async () => {
     setBackupLoading(true);
     try {
@@ -459,7 +477,7 @@ setDashboard({
   };
 
   const handleRestoreBackup = async (filename) => {
-    if (!window.confirm("WARNING: Restoring will overwrite ALL tables and replace them with this backup snapshot. Continue?")) return;
+    if (!window.confirm('WARNING: Restoring will overwrite ALL tables and replace them with this backup snapshot. Continue?')) return;
     setBackupLoading(true);
     try {
       await superAdminRequest(`/backups/${filename}/restore`, { method: 'POST' });
@@ -473,7 +491,7 @@ setDashboard({
   };
 
   const handleDeleteBackup = async (filename) => {
-    if (!window.confirm("Delete this backup snapshot?")) return;
+    if (!window.confirm('Delete this backup snapshot?')) return;
     try {
       await superAdminRequest(`/backups/${filename}`, { method: 'DELETE' });
       toast.success('Backup file removed');
@@ -483,14 +501,12 @@ setDashboard({
     }
   };
 
-  // Billing Renewals
   const handleRenewSubscription = async (hotelId) => {
     try {
       const res = await superAdminRequest(`/billing/renew/${hotelId}`, { method: 'POST' });
       toast.success('Subscription renewed for 1 Year!');
       loadData();
       if (res.invoiceNumber) {
-        // Automatically fetch and show the invoice
         const invoiceRes = await superAdminRequest(`/billing/invoice/${res.invoiceNumber}`);
         setActiveInvoice(invoiceRes);
       }
@@ -508,7 +524,6 @@ setDashboard({
     }
   };
 
-  // Payment Status Update
   const handleUpdatePaymentStatus = async (paymentId, status, amount) => {
     try {
       const body = { status };
@@ -517,7 +532,7 @@ setDashboard({
       }
       await superAdminRequest(`/billing/payments/${paymentId}/status`, {
         method: 'PATCH',
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
       });
       toast.success(`Invoice marked as ${status}`);
       loadData();
@@ -526,7 +541,6 @@ setDashboard({
     }
   };
 
-  // Payment Amount Update
   const handleUpdatePaymentAmount = async (paymentId, amount) => {
     try {
       const parsedAmount = parseFloat(amount);
@@ -536,7 +550,7 @@ setDashboard({
       }
       await superAdminRequest(`/billing/payments/${paymentId}/amount`, {
         method: 'PATCH',
-        body: JSON.stringify({ amount: parsedAmount })
+        body: JSON.stringify({ amount: parsedAmount }),
       });
       toast.success(`Invoice amount updated to ₹${parsedAmount}`);
       loadData();
@@ -545,11 +559,10 @@ setDashboard({
     }
   };
 
-  // Delete Payment Record (for deleted hotels)
   const handleDeletePaymentRecord = async (paymentId) => {
     try {
       await superAdminRequest(`/billing/payments/${paymentId}`, {
-        method: 'DELETE'
+        method: 'DELETE',
       });
       toast.success('Invoice record permanently deleted');
       loadData();
@@ -559,12 +572,12 @@ setDashboard({
   };
 
   const handleCleanupDeletedHistory = async () => {
-    if (!window.confirm("Are you sure you want to permanently delete all billing history, invoices, and payment records for deleted hotels? This action cannot be undone.")) {
+    if (!window.confirm('Are you sure you want to permanently delete all billing history, invoices, and payment records for deleted hotels? This action cannot be undone.')) {
       return;
     }
     try {
       await superAdminRequest('/billing/cleanup-deleted', {
-        method: 'DELETE'
+        method: 'DELETE',
       });
       toast.success('All deleted hotel billing records permanently removed!');
       loadData();
@@ -574,12 +587,9 @@ setDashboard({
   };
 
   const handleCleanupOrphanAdmins = async () => {
-    console.log('[handleCleanupOrphanAdmins] Button clicked');
     if (!window.confirm('Permanently remove all orphan admin accounts linked to deleted or non-existent hotels? This cannot be undone.')) return;
     try {
-      console.log('[handleCleanupOrphanAdmins] Sending DELETE /admins/cleanup-orphans...');
       const res = await superAdminRequest('/admins/cleanup-orphans', { method: 'DELETE' });
-      console.log('[handleCleanupOrphanAdmins] Response:', res);
       const count = res.removed?.length ?? 0;
       toast.success(res.message || `${count} orphan admin${count !== 1 ? 's' : ''} removed`);
       loadData();
@@ -587,6 +597,28 @@ setDashboard({
       console.error('[handleCleanupOrphanAdmins] Error:', err);
       toast.error('Failed to clean up orphan admins');
     }
+  };
+
+  const handleExportAdminsPdf = () => {
+    const reportRows = admins.map((adm) => [
+      adm.username || '-',
+      (adm.role || '-').toUpperCase(),
+      adm.hotel_name || 'N/A (System Super Admin)',
+      adm.is_active ? 'Active' : 'Suspended',
+      getAdminCreatedDate(adm),
+    ]);
+
+    generateMejwaniPdfReport({
+      platformName: settings.platformName || 'Mejwani Command Center',
+      reportTitle: 'Platform & Tenant Administrator Logins Report',
+      reportType: 'Administrator Access & Account Status Report',
+      subtitle: 'Mejwani Hotel — Super Admin & Tenant Admin Directory',
+      columns: ['Username', 'Role', 'Hotel', 'Status', 'Created Date'],
+      rows: reportRows,
+      fileName: `Mejwani-Admins-Report-${new Date().toISOString().slice(0, 10)}.pdf`,
+    });
+
+    toast.success('Admins PDF report downloaded!');
   };
 
   const chartStroke = isDarkMode ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.10)';
@@ -620,8 +652,8 @@ setDashboard({
           <div className="flex items-center gap-2">
             {/* NOTIFICATIONS BELL */}
             <div className="relative">
-              <button 
-                onClick={() => setShowNotifications(!showNotifications)} 
+              <button
+                onClick={() => setShowNotifications(!showNotifications)}
                 className="rounded-xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-white/5 relative hover:bg-slate-50 dark:hover:bg-white/10 transition cursor-pointer"
                 aria-label="Notifications"
               >
@@ -633,7 +665,6 @@ setDashboard({
                 )}
               </button>
 
-              {/* Dropdown Overlay */}
               {showNotifications && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setShowNotifications(false)} />
@@ -641,7 +672,7 @@ setDashboard({
                     <div className="p-4 border-b border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-slate-950/40 flex justify-between items-center">
                       <span className="text-xs font-black uppercase tracking-wider text-slate-400">Unread Tickets ({openTicketsCount})</span>
                       {openTicketsCount > 0 && (
-                        <button 
+                        <button
                           onClick={() => {
                             setOpenTicketsCount(0);
                             setNotifications([]);
@@ -659,7 +690,7 @@ setDashboard({
                         </div>
                       ) : (
                         notifications.map((notif) => (
-                          <div 
+                          <div
                             key={notif.id}
                             onClick={() => {
                               setActiveSection('support');
@@ -680,7 +711,7 @@ setDashboard({
                       )}
                     </div>
                     <div className="p-2 border-t border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-slate-950/20 text-center">
-                      <button 
+                      <button
                         onClick={() => {
                           setActiveSection('support');
                           setShowNotifications(false);
@@ -718,7 +749,9 @@ setDashboard({
                   key={item.id}
                   onClick={() => setActiveSection(item.id)}
                   className={`flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-bold transition ${
-                    active ? 'bg-orange-500 text-white shadow-lg shadow-orange-500/20' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5'
+                    active
+                      ? 'bg-orange-500 text-white shadow-lg shadow-orange-500/20'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -759,16 +792,43 @@ setDashboard({
           {/* SECTION 1: OVERVIEW */}
           {activeSection === 'overview' && (
             <div className="space-y-6">
-              {/* Metrics */}
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-                <MetricCard title="Total Tenants" value={dashboard.metrics.totalHotels} icon={Building2} detail={`${dashboard.metrics.activeHotels} Active / ${dashboard.metrics.suspendedHotels} Suspended`} />
-                <MetricCard title="Total Revenue" value={formatCurrency(dashboard.metrics.totalRevenue)} icon={WalletCards} tone="emerald" detail="Total earnings from paid invoices" />
-                <MetricCard title="Monthly Revenue" value={formatCurrency(dashboard.metrics.monthlyRevenue)} icon={CreditCard} tone="blue" detail="Subscription earnings billed" />
-                <MetricCard title="Tenant Orders" value={dashboard.metrics.totalOrders.toLocaleString('en-IN')} icon={Utensils} tone="violet" detail={`${dashboard.metrics.customersServed.toLocaleString('en-IN')} plates served`} />
-                <MetricCard title="Live Tables" value={dashboard.metrics.liveActiveTables} icon={Activity} tone="rose" detail="Tables occupied across tenants" />
+                <MetricCard
+                  title="Total Tenants"
+                  value={dashboard.metrics.totalHotels}
+                  icon={Building2}
+                  detail={`${dashboard.metrics.activeHotels} Active / ${dashboard.metrics.suspendedHotels} Suspended`}
+                />
+                <MetricCard
+                  title="Total Revenue"
+                  value={formatCurrency(dashboard.metrics.totalRevenue)}
+                  icon={WalletCards}
+                  tone="emerald"
+                  detail="Total earnings from paid invoices"
+                />
+                <MetricCard
+                  title="Monthly Revenue"
+                  value={formatCurrency(dashboard.metrics.monthlyRevenue)}
+                  icon={CreditCard}
+                  tone="blue"
+                  detail="Subscription earnings billed"
+                />
+                <MetricCard
+                  title="Tenant Orders"
+                  value={dashboard.metrics.totalOrders.toLocaleString('en-IN')}
+                  icon={Utensils}
+                  tone="violet"
+                  detail={`${dashboard.metrics.customersServed.toLocaleString('en-IN')} plates served`}
+                />
+                <MetricCard
+                  title="Live Tables"
+                  value={dashboard.metrics.liveActiveTables}
+                  icon={Activity}
+                  tone="rose"
+                  detail="Tables occupied across tenants"
+                />
               </div>
 
-              {/* Chart & AI Insights */}
               <div className="grid gap-6 xl:grid-cols-[1.4fr_0.8fr]">
                 <Panel className="p-5">
                   <div className="mb-5 flex items-center justify-between">
@@ -777,7 +837,7 @@ setDashboard({
                       <p className="text-sm text-slate-500">Consolidated platform cashflow yield chart</p>
                     </div>
                     <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-black text-emerald-500 flex items-center gap-1.5">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping"></span> Live feed
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" /> Live feed
                     </span>
                   </div>
                   <div className="h-80">
@@ -810,7 +870,6 @@ setDashboard({
                 </Panel>
               </div>
 
-              {/* Tenant Growth */}
               <div className="grid gap-6 lg:grid-cols-2">
                 <Panel className="p-5">
                   <h3 className="mb-5 text-lg font-black">Tenant Expansion Rates</h3>
@@ -857,7 +916,10 @@ setDashboard({
 
               <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
                 {filteredHotels.map((hotel) => (
-                  <div key={hotel.id} className="relative flex flex-col rounded-2xl border border-slate-200 dark:border-white/10 overflow-hidden bg-slate-50 dark:bg-white/[0.02] hover:shadow-md transition">
+                  <div
+                    key={hotel.id}
+                    className="relative flex flex-col rounded-2xl border border-slate-200 dark:border-white/10 overflow-hidden bg-slate-50 dark:bg-white/[0.02] hover:shadow-md transition"
+                  >
                     <div className="h-32 bg-slate-200 dark:bg-slate-800 relative">
                       {hotel.cover_image ? (
                         <img src={hotel.cover_image} alt={hotel.name} className="h-full w-full object-cover" />
@@ -889,21 +951,24 @@ setDashboard({
                         </div>
                       </div>
 
-                      {/* Print Agent Status */}
                       <div className="border-t border-slate-200 dark:border-slate-800 pt-3 text-xs space-y-1.5">
                         <div className="flex items-center justify-between">
                           <p className="font-bold text-slate-400 uppercase tracking-wider text-[10px]">Print Agent</p>
-                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black capitalize ${
-                            hotel.agent_status === 'ONLINE' && (new Date() - new Date(hotel.agent_last_seen)) <= 60000
-                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
-                              : 'bg-slate-500/10 text-slate-500'
-                          }`}>
-                            <span className={`h-1.5 w-1.5 rounded-full ${
-                              hotel.agent_status === 'ONLINE' && (new Date() - new Date(hotel.agent_last_seen)) <= 60000
-                                ? 'bg-emerald-500 animate-pulse'
-                                : 'bg-slate-400'
-                            }`}></span>
-                            {hotel.agent_status === 'ONLINE' && (new Date() - new Date(hotel.agent_last_seen)) <= 60000
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black capitalize ${
+                              hotel.agent_status === 'ONLINE' && new Date() - new Date(hotel.agent_last_seen) <= 60000
+                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+                                : 'bg-slate-500/10 text-slate-500'
+                            }`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                hotel.agent_status === 'ONLINE' && new Date() - new Date(hotel.agent_last_seen) <= 60000
+                                  ? 'bg-emerald-500 animate-pulse'
+                                  : 'bg-slate-400'
+                              }`}
+                            />
+                            {hotel.agent_status === 'ONLINE' && new Date() - new Date(hotel.agent_last_seen) <= 60000
                               ? `ONLINE (v${hotel.agent_version || '1.0.0'})`
                               : 'OFFLINE'}
                           </span>
@@ -941,8 +1006,8 @@ setDashboard({
                         <button
                           onClick={() => toggleHotelStatus(hotel)}
                           className={`rounded-xl px-3 text-xs font-black transition ${
-                            hotel.status === 'active' 
-                              ? 'bg-rose-500/10 text-rose-500 hover:bg-rose-500 hover:text-white' 
+                            hotel.status === 'active'
+                              ? 'bg-rose-500/10 text-rose-500 hover:bg-rose-500 hover:text-white'
                               : 'bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500 hover:text-white'
                           }`}
                         >
@@ -971,13 +1036,24 @@ setDashboard({
                   <h3 className="text-lg font-black">Platform &amp; Tenant Administrator Logins</h3>
                   <p className="text-sm text-slate-500 mt-1">View platform administrator logins and status.</p>
                 </div>
-                <button
-                  onClick={handleCleanupOrphanAdmins}
-                  className="flex shrink-0 items-center gap-2 rounded-xl bg-red-500 hover:bg-red-600 px-4 py-2.5 text-xs font-black uppercase text-white transition shadow-lg shadow-red-500/15"
-                >
-                  <Trash className="w-4 h-4" />
-                  Remove Orphan Admins
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleExportAdminsPdf}
+                    className="flex shrink-0 items-center gap-2 rounded-xl bg-orange-500 hover:bg-orange-600 px-4 py-2.5 text-xs font-black uppercase text-white transition shadow-lg shadow-orange-500/15"
+                  >
+                    <Download className="w-4 h-4" />
+                    Export PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCleanupOrphanAdmins}
+                    className="flex shrink-0 items-center gap-2 rounded-xl bg-red-500 hover:bg-red-600 px-4 py-2.5 text-xs font-black uppercase text-white transition shadow-lg shadow-red-500/15"
+                  >
+                    <Trash className="w-4 h-4" />
+                    Remove Orphan Admins
+                  </button>
+                </div>
               </div>
 
               <div className="overflow-x-auto">
@@ -1020,32 +1096,31 @@ setDashboard({
                 <MetricCard title="Total Invoices" value={billing.analytics.totalInvoices} icon={FileText} detail="Count of all generated invoices" tone="blue" />
               </div>
 
-              {/* Renewal Section */}
               <Panel className="p-5">
                 <h3 className="mb-4 text-lg font-black">Active Tenant Renewals</h3>
                 <div className="grid gap-4 md:grid-cols-2">
-                  {billing.activeHotels && billing.activeHotels.map((h) => (
-                    <div key={h.id} className="flex items-center justify-between p-4 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-900/20 rounded-xl">
-                      <div>
-                        <p className="font-black text-sm">{h.name}</p>
-                        <p className="text-xs text-slate-500 font-semibold">Active Plan: {h.plan} (Yearly)</p>
+                  {billing.activeHotels &&
+                    billing.activeHotels.map((h) => (
+                      <div key={h.id} className="flex items-center justify-between p-4 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-900/20 rounded-xl">
+                        <div>
+                          <p className="font-black text-sm">{h.name}</p>
+                          <p className="text-xs text-slate-500 font-semibold">Active Plan: {h.plan} (Yearly)</p>
+                        </div>
+                        <button
+                          onClick={() => handleRenewSubscription(h.id)}
+                          className="rounded-xl bg-orange-500 px-4 py-2 text-xs font-black uppercase text-white hover:bg-orange-600 transition"
+                        >
+                          Renew Subscription (+1 Yr)
+                        </button>
                       </div>
-                      <button
-                        onClick={() => handleRenewSubscription(h.id)}
-                        className="rounded-xl bg-orange-500 px-4 py-2 text-xs font-black uppercase text-white hover:bg-orange-600 transition"
-                      >
-                        Renew Subscription (+1 Yr)
-                      </button>
-                    </div>
-                  ))}
+                    ))}
                 </div>
               </Panel>
 
-              {/* Payments History */}
               <Panel className="p-5">
                 <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <h3 className="text-lg font-black">Payments Audit Ledger</h3>
-                  {billing.payments && billing.payments.some(p => p.hotelDeleted) && (
+                  {billing.payments && billing.payments.some((p) => p.hotelDeleted) && (
                     <button
                       onClick={handleCleanupDeletedHistory}
                       className="flex items-center gap-2 rounded-xl bg-red-500 hover:bg-red-600 px-4 py-2.5 text-xs font-black uppercase text-white transition shadow-lg shadow-red-500/15"
@@ -1072,9 +1147,7 @@ setDashboard({
                                 </span>
                               )}
                             </div>
-                            <p className="text-sm font-bold text-slate-900 dark:text-white mb-1">
-                              {pay.hotel || '(Hotel Deleted)'}
-                            </p>
+                            <p className="text-sm font-bold text-slate-900 dark:text-white mb-1">{pay.hotel || '(Hotel Deleted)'}</p>
                             <div className="grid grid-cols-2 gap-4 text-xs text-slate-500 dark:text-slate-400">
                               <div>
                                 <span className="font-semibold">Plan:</span> {pay.hotelPlan || 'N/A'}
@@ -1097,8 +1170,7 @@ setDashboard({
                             </p>
                           </div>
                         </div>
-                        
-                        {/* Payment Controls */}
+
                         <div className="border-t border-slate-100 dark:border-white/5 pt-3 mt-3">
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                             <div className="flex flex-col gap-2">
@@ -1163,11 +1235,10 @@ setDashboard({
           {/* SECTION 5: SETTINGS & BACKUPS */}
           {activeSection === 'settings' && (
             <div className="grid gap-6 lg:grid-cols-2">
-              {/* SMTP Settings */}
               <Panel className="p-5">
                 <h3 className="mb-4 text-lg font-black flex items-center gap-2">
                   <Sliders className="w-5 h-5 text-orange-500" />
-                  Branding & SMTP credentials
+                  Branding &amp; SMTP credentials
                 </h3>
                 <form onSubmit={saveSettings} className="space-y-4">
                   <div>
@@ -1280,7 +1351,6 @@ setDashboard({
                 </form>
               </Panel>
 
-              {/* Backup & Disaster Recovery */}
               <Panel className="p-5">
                 <h3 className="mb-3 text-lg font-black flex items-center gap-2">
                   <DatabaseBackup className="w-5 h-5 text-orange-500" />
@@ -1349,9 +1419,7 @@ setDashboard({
           )}
 
           {/* SECTION 6: SUPPORT CENTER */}
-          {activeSection === 'support' && (
-            <SupportCenterPanel />
-          )}
+          {activeSection === 'support' && <SupportCenterPanel />}
         </main>
       </div>
 
@@ -1397,7 +1465,7 @@ setDashboard({
 
                   await superAdminRequest(`/hotels/${editingHotel.id}`, {
                     method: 'PUT',
-                    body: formData
+                    body: formData,
                   });
                   toast.success('Tenant settings saved successfully!');
                   closeEditing();
@@ -1642,7 +1710,9 @@ setDashboard({
                 </div>
                 <div className="text-right">
                   <p className="font-bold text-slate-400 uppercase tracking-wider">Details:</p>
-                  <p className="font-bold mt-1 text-slate-700 dark:text-slate-300">Date Paid: {activeInvoice.paid_at ? new Date(activeInvoice.paid_at).toLocaleDateString('en-IN') : 'N/A'}</p>
+                  <p className="font-bold mt-1 text-slate-700 dark:text-slate-300">
+                    Date Paid: {activeInvoice.paid_at ? new Date(activeInvoice.paid_at).toLocaleDateString('en-IN') : 'N/A'}
+                  </p>
                   <p className="font-bold text-slate-700 dark:text-slate-300 mt-0.5">Subscription Plan: {activeInvoice.plan}</p>
                   <p className="font-bold text-slate-700 dark:text-slate-300 mt-0.5">Cycle: 1 Year Yearly</p>
                 </div>
