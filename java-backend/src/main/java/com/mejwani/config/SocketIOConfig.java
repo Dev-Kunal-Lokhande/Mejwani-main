@@ -8,11 +8,19 @@ import com.corundumstudio.socketio.listener.DisconnectListener;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 
+import java.util.List;
+
 @org.springframework.context.annotation.Configuration
 public class SocketIOConfig {
 
     @Value("${socketio.port:9001}")
     private int socketPort;
+
+    private static final List<String> ALLOWED_ORIGINS = List.of(
+            "https://mejwani-main-2.onrender.com",
+            "http://localhost:5173",
+            "http://localhost:3000"
+    );
 
     @Bean
     public SocketIOServer socketIOServer() {
@@ -21,9 +29,17 @@ public class SocketIOConfig {
         config.setPort(socketPort);
         config.setContext("/socket.io");
 
-        // Render व Localhost दोन्ही origins allow करण्यासाठी
-        config.setOrigin(null);
-        config.setAuthorizationListener(data -> AuthorizationResult.SUCCESSFUL_AUTHORIZATION);
+        // Fakta allowed origins la parvanagi ("*" sobat mix karu naka)
+        config.setOrigin("https://mejwani-main-2.onrender.com");
+
+        config.setAuthorizationListener(data -> {
+            String origin = data.getHttpHeaders().get("Origin");
+            if (origin == null || ALLOWED_ORIGINS.contains(origin)) {
+                return AuthorizationResult.SUCCESSFUL_AUTHORIZATION;
+            }
+            System.out.println("[SOCKET.IO] Blocked origin: " + origin);
+            return AuthorizationResult.FAILED_AUTHORIZATION;
+        });
 
         SocketIOServer server = new SocketIOServer(config);
 
