@@ -812,7 +812,7 @@ export default function SuperAdminDashboard() {
         {/* MAIN PANEL CONTENT */}
         <main className="min-w-0 space-y-6">
           {/* Welcome Banner */}
-          <section className="rounded-2xl bg-slate-950 px-5 py-6 text-white shadow-xl dark:bg-white/[0.06] relative overflow-hidden">
+          <section className="scroll-mt-24 rounded-2xl bg-slate-950 px-5 py-6 text-white shadow-xl dark:bg-white/[0.06] relative overflow-hidden">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between relative z-10">
               <div>
                 <p className="text-xs font-black uppercase tracking-[0.25em] text-orange-300">SaaS Platform Operator</p>
@@ -964,12 +964,28 @@ export default function SuperAdminDashboard() {
                   >
                     <div className="h-32 bg-slate-200 dark:bg-slate-800 relative">
                       {hotel.cover_image ? (
-                        <img src={hotel.cover_image} alt={hotel.name} className="h-full w-full object-cover" />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center bg-gradient-to-tr from-orange-500 to-amber-500 text-white font-black text-lg">
-                          {hotel.name.slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
+                        <img
+                          src={
+                            hotel.cover_image.startsWith('http') || hotel.cover_image.startsWith('data:')
+                              ? hotel.cover_image
+                              : `${BACKEND_BASE}${hotel.cover_image.startsWith('/') ? '' : '/'}${hotel.cover_image}`
+                          }
+                          alt={hotel.name}
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                            if (e.currentTarget.nextElementSibling) {
+                              e.currentTarget.nextElementSibling.style.display = 'flex';
+                            }
+                          }}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : null}
+                      <div
+                        style={{ display: hotel.cover_image ? 'none' : 'flex' }}
+                        className="h-full w-full items-center justify-center bg-gradient-to-tr from-orange-500 to-amber-500 text-white font-black text-lg"
+                      >
+                        {hotel.name.slice(0, 2).toUpperCase()}
+                      </div>
                       <span className={`absolute top-3 right-3 rounded-full px-3 py-1 text-xs font-black capitalize ${statusClass(hotel.status)}`}>
                         {hotel.status}
                       </span>
