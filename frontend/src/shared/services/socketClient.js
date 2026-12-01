@@ -5,13 +5,15 @@ const isBrowser = typeof window !== 'undefined';
 const isLocalHost =
   isBrowser && ['localhost', '127.0.0.1'].includes(window.location.hostname);
 
-const hasExplicitSocketUrl = Boolean(import.meta.env?.VITE_SOCKET_URL);
-
-// Local development uses port 9001 when BACKEND_BASE has a port;
-// hosted URLs use VITE_SOCKET_URL if configured, otherwise BACKEND_BASE.
-const SOCKET_URL =
+const rawSocketUrl =
   import.meta.env?.VITE_SOCKET_URL ||
   (isLocalHost ? BACKEND_BASE.replace(/:(\d+)$/, ':9001') : BACKEND_BASE);
+
+const SOCKET_URL = rawSocketUrl
+  ? /^https?:\/\//i.test(rawSocketUrl)
+    ? rawSocketUrl
+    : `https://${rawSocketUrl}`
+  : '';
 
 const getAuthToken = () => {
   if (typeof localStorage === 'undefined') return '';
@@ -24,8 +26,7 @@ const getAuthToken = () => {
 };
 
 const token = getAuthToken();
-
-const shouldConnectSocket = isLocalHost || hasExplicitSocketUrl;
+const shouldConnectSocket = Boolean(SOCKET_URL);
 
 const socket = io(SOCKET_URL, {
   transports: ['polling', 'websocket'],
@@ -70,16 +71,7 @@ socket.on('connect', () => {
 });
 
 socket.on('connect_error', (error) => {
-  const msg = String(error?.message || '');
-  if (
-    !shouldConnectSocket &&
-    (msg.includes('403') || msg.includes('xhr poll error') || msg.includes('timeout'))
-  ) {
-    socket.io.opts.reconnection = false;
-    socket.disconnect();
-    return;
-  }
-  console.log('[SOCKET] Connection error:', error);
+  console.log('[SOCKET] Connection error:', error?.message || error);
 });
 
 socket.on('disconnect', (reason) => {
