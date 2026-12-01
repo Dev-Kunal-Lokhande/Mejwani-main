@@ -125,7 +125,7 @@ function Panel({ children, className = '' }) {
     <motion.section
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
-      className={`rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-white/[0.04] ${className}`}
+      className={`min-w-0 rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-white/[0.04] ${className}`}
     >
       {children}
     </motion.section>
@@ -288,10 +288,27 @@ export default function SuperAdminDashboard() {
   };
 
   const loadData = async () => {
-    try {
-      const dashboardRes = await superAdminRequest('/dashboard');
-      const dashboardData = dashboardRes?.data ?? dashboardRes ?? {};
+    const results = await Promise.allSettled([
+      superAdminRequest('/dashboard'),
+      superAdminRequest('/hotels'),
+      superAdminRequest('/admins'),
+      superAdminRequest('/billing'),
+      superAdminRequest('/settings'),
+      superAdminRequest('/backups'),
+    ]);
 
+    const [
+      dashboardResult,
+      hotelsResult,
+      adminsResult,
+      billingResult,
+      settingsResult,
+      backupsResult,
+    ] = results;
+
+    if (dashboardResult.status === 'fulfilled') {
+      const dashboardRes = dashboardResult.value;
+      const dashboardData = dashboardRes?.data ?? dashboardRes ?? {};
       setDashboard({
         ...fallbackDashboard,
         ...dashboardData,
@@ -307,27 +324,52 @@ export default function SuperAdminDashboard() {
         monthlyGrowth: Array.isArray(dashboardData.monthlyGrowth) ? dashboardData.monthlyGrowth : [],
         aiInsights: Array.isArray(dashboardData.aiInsights) ? dashboardData.aiInsights : [],
       });
+    } else {
+      console.error('Failed to load dashboard overview:', dashboardResult.reason);
+    }
 
-      const hotelsRes = await superAdminRequest('/hotels');
-      setHotels(hotelsRes);
+    if (hotelsResult.status === 'fulfilled' && Array.isArray(hotelsResult.value)) {
+      setHotels(hotelsResult.value);
+    } else if (hotelsResult.status === 'rejected') {
+      console.error('Failed to load hotels:', hotelsResult.reason);
+    }
 
-      const adminsRes = await superAdminRequest('/admins');
-      setAdmins(adminsRes);
+    if (adminsResult.status === 'fulfilled' && Array.isArray(adminsResult.value)) {
+      setAdmins(adminsResult.value);
+    } else if (adminsResult.status === 'rejected') {
+      console.error('Failed to load admins:', adminsResult.reason);
+    }
 
-      const billingRes = await superAdminRequest('/billing');
-      setBilling(billingRes);
+    if (billingResult.status === 'fulfilled' && billingResult.value) {
+      setBilling((prev) => ({ ...prev, ...billingResult.value }));
+    } else if (billingResult.status === 'rejected') {
+      console.error('Failed to load billing:', billingResult.reason);
+    }
 
-      const settingsRes = await superAdminRequest('/settings');
-      setSettings(settingsRes);
+    if (settingsResult.status === 'fulfilled' && settingsResult.value) {
+      setSettings((prev) => ({
+        ...prev,
+        ...settingsResult.value,
+        smtpSettings: {
+          ...prev.smtpSettings,
+          ...(settingsResult.value.smtpSettings ?? {}),
+        },
+      }));
+    } else if (settingsResult.status === 'rejected') {
+      console.error('Failed to load settings:', settingsResult.reason);
+    }
 
-      const backupsRes = await superAdminRequest('/backups');
-      setBackups(backupsRes);
+    if (backupsResult.status === 'fulfilled' && Array.isArray(backupsResult.value)) {
+      setBackups(backupsResult.value);
+    } else if (backupsResult.status === 'rejected') {
+      console.error('Failed to load backups:', backupsResult.reason);
+    }
 
-      loadSupportCount();
-    } catch (error) {
-      console.error('Failed to load dashboard data', error);
+    if (results.every((r) => r.status === 'rejected')) {
       toast.error('Error communicating with Super Admin API');
     }
+
+    loadSupportCount();
   };
 
   useEffect(() => {
@@ -768,7 +810,7 @@ export default function SuperAdminDashboard() {
         </aside>
 
         {/* MAIN PANEL CONTENT */}
-        <main className="space-y-6">
+        <main className="min-w-0 space-y-6">
           {/* Welcome Banner */}
           <section className="rounded-2xl bg-slate-950 px-5 py-6 text-white shadow-xl dark:bg-white/[0.06] relative overflow-hidden">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between relative z-10">
@@ -840,8 +882,8 @@ export default function SuperAdminDashboard() {
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" /> Live feed
                     </span>
                   </div>
-                  <div className="h-80">
-                    <ResponsiveContainer width="100%" height="100%">
+                  <div className="h-80 min-w-0 w-full">
+                    <ResponsiveContainer width="100%" height={280} minWidth={0}>
                       <AreaChart data={dashboard.revenueSeries}>
                         <CartesianGrid stroke={chartStroke} strokeDasharray="3 3" vertical={false} />
                         <XAxis dataKey="name" stroke={tickColor} tickLine={false} axisLine={false} />
@@ -873,8 +915,8 @@ export default function SuperAdminDashboard() {
               <div className="grid gap-6 lg:grid-cols-2">
                 <Panel className="p-5">
                   <h3 className="mb-5 text-lg font-black">Tenant Expansion Rates</h3>
-                  <div className="h-72">
-                    <ResponsiveContainer width="100%" height="100%">
+                  <div className="h-72 min-w-0 w-full">
+                    <ResponsiveContainer width="100%" height={260} minWidth={0}>
                       <BarChart data={dashboard.monthlyGrowth}>
                         <CartesianGrid stroke={chartStroke} strokeDasharray="3 3" vertical={false} />
                         <XAxis dataKey="name" stroke={tickColor} tickLine={false} axisLine={false} />
