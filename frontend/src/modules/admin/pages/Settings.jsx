@@ -486,15 +486,22 @@ function SettingsPageInner() {
     try {
       const token = localStorage.getItem('mejwani_admin_jwt');
       const hotelId = adminUser.hotel_id || localStorage.getItem('mejwani_hotel_id') || '';
-      const resp = await fetch(`${API_BASE}/support/tickets?hotelId=${encodeURIComponent(hotelId)}`, {
-        headers: { Authorization: `Bearer ${token}` }
+      const query = hotelId ? `?hotelId=${encodeURIComponent(hotelId)}` : '';
+
+      const resp = await fetch(`${API_BASE}/support/tickets${query}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
-      const data = await resp.json();
-      if (resp.ok && data.success) {
-        setMyTickets(Array.isArray(data.tickets) ? data.tickets : Array.isArray(data.data) ? data.data : []);
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.success !== false) {
+        const list = Array.isArray(data.tickets)
+          ? data.tickets
+          : Array.isArray(data.data)
+            ? data.data
+            : [];
+        setMyTickets(list);
       }
     } catch (err) {
-      console.error('Failed to fetch tickets:', err);
+      console.warn('Could not load tickets list:', err);
     } finally {
       setLoadingTickets(false);
     }
@@ -525,13 +532,16 @@ function SettingsPageInner() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
         body: JSON.stringify({
           hotelId,
           hotel_id: hotelId,
           hotelName,
           hotel_name: hotelName,
+          admin_name: adminUser.name || adminUser.owner_name || adminUsername,
+          admin_email: adminUser.email || '',
+          phone: branding.phone || adminUser.phone || '',
           subject: ticketSubject.trim(),
           category: ticketCategory,
           priority: ticketPriority,
@@ -540,7 +550,7 @@ function SettingsPageInner() {
         })
       });
 
-      const data = await resp.json();
+      const data = await resp.json().catch(() => ({}));
       if (resp.ok && data.success !== false) {
         const createdTicket = data.ticket || data.data || {
           id: Date.now(),
@@ -577,12 +587,12 @@ function SettingsPageInner() {
         fetchMyTickets();
       } else {
         setHelpdeskMsgType('error');
-        setHelpdeskMsg(data.message || 'Failed to send support ticket.');
+        setHelpdeskMsg(data.message || `Failed to send support ticket (HTTP ${resp.status}).`);
       }
     } catch (err) {
       console.error('Failed to send ticket:', err);
       setHelpdeskMsgType('error');
-      setHelpdeskMsg('Unable to reach server. Please check backend connection.');
+      setHelpdeskMsg(`Unable to reach server (${API_BASE}/support/tickets). Please verify backend is running and CORS allows this domain.`);
     } finally {
       setSendingTicket(false);
     }
@@ -1574,9 +1584,11 @@ function SettingsPageInner() {
                         className="w-full px-5 py-3.5 bg-slate-50 dark:bg-[#141414] border border-slate-200 dark:border-white/15 rounded-2xl font-bold text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
                       >
                         <option value="Technical Issue">Technical Issue</option>
-                        <option value="Printer & KOT">Printer &amp; KOT</option>
-                        <option value="Billing & Subscription">Billing &amp; Subscription</option>
-                        <option value="Account & Access">Account &amp; Access</option>
+                        <option value="Printer">Printer</option>
+                        <option value="KOT">KOT</option>
+                        <option value="Billing">Billing</option>
+                        <option value="Subscription">Subscription</option>
+                        <option value="Other">Other</option>
                       </select>
                     </div>
 
@@ -1592,7 +1604,7 @@ function SettingsPageInner() {
                         <option value="Low">Low</option>
                         <option value="Normal">Normal</option>
                         <option value="High">High</option>
-                        <option value="Urgent">Urgent</option>
+                        <option value="Critical">Critical</option>
                       </select>
                     </div>
 
