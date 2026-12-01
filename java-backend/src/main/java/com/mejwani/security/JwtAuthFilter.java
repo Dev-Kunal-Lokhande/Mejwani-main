@@ -1,7 +1,6 @@
 package com.mejwani.security;
 
 import com.mejwani.entity.Admin;
-import com.mejwani.repository.AdminRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -15,18 +14,15 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.List;
-import java.util.Optional;
 
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtUtil jwtUtil;
-    private final AdminRepository adminRepository;
 
     @Autowired
-    public JwtAuthFilter(JwtUtil jwtUtil, AdminRepository adminRepository) {
+    public JwtAuthFilter(JwtUtil jwtUtil) {
         this.jwtUtil = jwtUtil;
-        this.adminRepository = adminRepository;
     }
 
     @Override
@@ -49,19 +45,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     }
                     String authority = role.startsWith("ROLE_") ? role : "ROLE_" + role;
 
-                    Optional<Admin> adminOpt = (email != null) ? adminRepository.findByEmail(email) : Optional.empty();
-                    Object principal;
-                    if (adminOpt.isPresent()) {
-                        principal = adminOpt.get();
-                    } else {
-                        Admin jwtAdmin = new Admin();
-                        jwtAdmin.setEmail(email);
-                        jwtAdmin.setRole(role);
-                        principal = jwtAdmin;
-                    }
+                    Admin jwtAdmin = new Admin();
+                    jwtAdmin.setEmail(email);
+                    jwtAdmin.setRole(role);
 
                     var auth = new UsernamePasswordAuthenticationToken(
-                            principal,
+                            jwtAdmin,
                             null,
                             List.of(new SimpleGrantedAuthority(authority))
                     );
