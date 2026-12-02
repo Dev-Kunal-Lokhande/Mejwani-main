@@ -56,22 +56,33 @@ public class TableController {
         return payload;
     }
 
-    @GetMapping
+ @GetMapping
     @Transactional(readOnly = true)
     public ResponseEntity<?> getTables(@RequestParam(required = false) Long hotelId,
                                        @RequestParam(required = false) Long sectionId,
                                        HttpServletRequest request) {
-        Long resolvedHotelId = resolveHotelId(hotelId, request);
-        if (resolvedHotelId == null) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "hotelId is required"));
+        try {
+            Long resolvedHotelId = resolveHotelId(hotelId, request);
+            if (resolvedHotelId == null) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "success", false,
+                        "message", "hotelId is required"
+                ));
+            }
+
+            List<RestaurantTable> tables = (sectionId != null)
+                    ? tableRepository.findByHotelIdAndSectionId(resolvedHotelId, sectionId)
+                    : tableRepository.findByHotelId(resolvedHotelId);
+
+            var data = tables.stream().map(this::serializeTable).toList();
+            return ResponseEntity.ok(Map.of("success", true, "data", data));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of(
+                    "success", false,
+                    "message", e.getMessage() != null ? e.getMessage() : "Error fetching tables"
+            ));
         }
-
-        List<RestaurantTable> tables = (sectionId != null)
-                ? tableRepository.findByHotelIdAndSectionId(resolvedHotelId, sectionId)
-                : tableRepository.findByHotelId(resolvedHotelId);
-
-        var data = tables.stream().map(this::serializeTable).toList();
-        return ResponseEntity.ok(Map.of("success", true, "data", data));
     }
 
     @PostMapping
