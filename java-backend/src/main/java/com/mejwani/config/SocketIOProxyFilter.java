@@ -18,10 +18,23 @@ import java.net.URL;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class SocketIOProxyFilter extends OncePerRequestFilter {
+
+    private static final Set<String> HOP_BY_HOP_AND_CORS_HEADERS = Set.of(
+            "transfer-encoding",
+            "connection",
+            "access-control-allow-origin",
+            "access-control-allow-credentials",
+            "access-control-allow-methods",
+            "access-control-allow-headers",
+            "access-control-expose-headers",
+            "access-control-max-age",
+            "vary"
+    );
 
     @Value("${socketio.port:9001}")
     private int socketPort;
@@ -89,7 +102,7 @@ public class SocketIOProxyFilter extends OncePerRequestFilter {
 
         for (Map.Entry<String, List<String>> entry : conn.getHeaderFields().entrySet()) {
             String headerName = entry.getKey();
-            if (headerName == null || "Transfer-Encoding".equalsIgnoreCase(headerName) || "Connection".equalsIgnoreCase(headerName)) {
+            if (headerName == null || HOP_BY_HOP_AND_CORS_HEADERS.contains(headerName.toLowerCase())) {
                 continue;
             }
             for (String value : entry.getValue()) {
