@@ -36,9 +36,9 @@ public class SuperAdminController {
 
     private final Map<String, Object> platformSettings = initDefaultSettings();
     private final AtomicLong paymentSeq = new AtomicLong(1001);
-    private final List> paymentRecords = Collections.synchronizedList(new ArrayList<>());
+    private final List<Map<String, Object>> paymentRecords = Collections.synchronizedList(new ArrayList<>());
     private final Map<String, byte[]> backupSnapshots = new ConcurrentHashMap<>();
-    private final List> backupMetadataList = Collections.synchronizedList(new ArrayList<>());
+    private final List<Map<String, Object>> backupMetadataList = Collections.synchronizedList(new ArrayList<>());
 
     private static Map<String, Object> initDefaultSettings() {
         Map<String, Object> smtp = new HashMap<>();
@@ -60,8 +60,12 @@ public class SuperAdminController {
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody Map<String, String> body) {
-        String email = body.get("email");
-        String password = body.get("password");
+        String email = body != null ? body.get("email") : null;
+        String password = body != null ? body.get("password") : null;
+
+        if (email == null || email.isBlank() || password == null || password.isBlank()) {
+            return ResponseEntity.status(401).body(Map.of("error", "Invalid credentials"));
+        }
 
         var adminOpt = adminRepository.findByEmail(email);
         if (adminOpt.isEmpty() || !passwordEncoder.matches(password, adminOpt.get().getPassword())) {
@@ -129,7 +133,7 @@ public class SuperAdminController {
 
     @GetMapping("/hotels")
     public ResponseEntity<?> getAllHotels() {
-        List> hotels = hotelRepository.findAll().stream()
+        List<Map<String, Object>> hotels = hotelRepository.findAll().stream()
                 .map(this::serializeHotel).toList();
         return ResponseEntity.ok(Map.of("success", true, "data", hotels));
     }
@@ -309,13 +313,18 @@ public class SuperAdminController {
 
     @GetMapping("/admins")
     public ResponseEntity<?> getAllAdmins() {
-        List> admins = adminRepository.findAll().stream()
+        List<Map<String, Object>> admins = adminRepository.findAll().stream()
                 .map(this::serializeAdmin).toList();
         return ResponseEntity.ok(Map.of("success", true, "data", admins));
     }
 
     @PostMapping("/admins")
     public ResponseEntity<?> createAdmin(@RequestBody Map<String, Object> body) {
+        if (body == null || body.get("email") == null || body.get("hotelId") == null
+                || body.get("name") == null || body.get("password") == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Missing required admin fields"));
+        }
+
         String email = body.get("email").toString();
         if (adminRepository.existsByEmail(email)) {
             return ResponseEntity.badRequest().body(Map.of("error", "Email already exists"));
@@ -334,7 +343,7 @@ public class SuperAdminController {
                 .build();
 
         return ResponseEntity.ok(Map.of(
-            "success", true, "data", serializeAdmin(adminRepository.save(admin))
+                "success", true, "data", serializeAdmin(adminRepository.save(admin))
         ));
     }
 
@@ -386,7 +395,7 @@ public class SuperAdminController {
             }
         }
 
-        List> recentHotels = allHotels.stream()
+        List<Map<String, Object>> recentHotels = allHotels.stream()
                 .map(this::serializeHotel).toList();
 
         Map<String, Object> metrics = new HashMap<>();
@@ -432,14 +441,14 @@ public class SuperAdminController {
 
     @GetMapping("/billing")
     public ResponseEntity<?> getBilling() {
-        List> activeHotelsList = hotelRepository.findAll().stream()
+        List<Map<String, Object>> activeHotelsList = hotelRepository.findAll().stream()
                 .filter(h -> !"suspended".equalsIgnoreCase(h.getStatus()))
                 .map(this::serializeHotel)
                 .toList();
 
         double totalBilled = 0;
         double pendingBilled = 0;
-        List> paymentsCopy;
+        List<Map<String, Object>> paymentsCopy;
         synchronized (paymentRecords) {
             paymentsCopy = new ArrayList<>(paymentRecords);
             for (Map<String, Object> p : paymentsCopy) {
