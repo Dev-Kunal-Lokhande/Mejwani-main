@@ -54,47 +54,92 @@ public class StaffController {
         return ResponseEntity.ok(Map.of("success", true, "data", data));
     }
 
-    // POST /api/staff/login — Captain login
+   // POST /api/staff/login — Captain login
     @PostMapping("/login")
     public ResponseEntity<?> captainLogin(@RequestBody Map<String, Object> body) {
-        String email = body.containsKey("email") ? body.get("email").toString() : "";
-        String password = body.containsKey("password") ? body.get("password").toString() : "";
+        try {
+            String rawEmail = body != null && body.get("email") != null ? body.get("email").toString().trim() : "";
+            String password = body != null && body.get("password") != null ? body.get("password").toString() : "";
 
-        Optional<Admin> adminOpt = adminRepository.findByEmail(email);
-        if (adminOpt.isEmpty()) {
-            return ResponseEntity.status(401).body(Map.of("success", false, "message", "Invalid email or password"));
+            if (rawEmail.isBlank() || password.isBlank()) {
+                return ResponseEntity.status(400).body(Map.of(
+                        "success", false,
+                        "message", "Email and password are required"
+                ));
+            }
+
+            Optional<Admin> adminOpt = adminRepository.findByEmail(rawEmail);
+            if (adminOpt.isEmpty()) {
+                adminOpt = adminRepository.findByEmail(rawEmail.toLowerCase(Locale.ROOT));
+            }
+
+            if (adminOpt.isEmpty()) {
+                return ResponseEntity.status(401).body(Map.of(
+                        "success", false,
+                        "message", "Invalid email or password"
+                ));
+            }
+
+            Admin admin = adminOpt.get();
+            String storedPassword = admin.getPassword() != null ? admin.getPassword() : "";
+
+            boolean passwordMatched = false;
+            try {
+                passwordMatched = passwordEncoder.matches(password, storedPassword);
+            } catch (IllegalArgumentException ex) {
+                // Fallback if a legacy record stored plain-text password
+                passwordMatched = storedPassword.equals(password);
+            }
+
+            if (!passwordMatched) {
+                return ResponseEntity.status(401).body(Map.of(
+                        "success", false,
+                        "message", "Invalid email or password"
+                ));
+            }
+
+            if (Boolean.FALSE.equals(admin.getIsActive())) {
+                return ResponseEntity.status(403).body(Map.of(
+                        "success", false,
+                        "message", "Account is disabled"
+                ));
+            }
+
+            String role = admin.getRole() != null ? admin.getRole().trim().toUpperCase(Locale.ROOT) : "";
+            if (!"CAPTAIN".equals(role) && !"HOTEL_ADMIN".equals(role)) {
+                return ResponseEntity.status(403).body(Map.of(
+                        "success", false,
+                        "message", "Access denied. Not a captain account."
+                ));
+            }
+
+            Long hotelId = admin.getHotel() != null ? admin.getHotel().getId() : null;
+            String hotelSlug = (admin.getHotel() != null && admin.getHotel().getSlug() != null)
+                    ? admin.getHotel().getSlug()
+                    : "";
+            String token = jwtUtil.generateToken(admin.getEmail(), role, hotelId);
+
+            Map<String, Object> captainMap = new HashMap<>();
+            captainMap.put("id", admin.getId());
+            captainMap.put("name", admin.getName() != null ? admin.getName() : "");
+            captainMap.put("email", admin.getEmail() != null ? admin.getEmail() : rawEmail);
+            captainMap.put("role", role);
+            captainMap.put("hotel_id", hotelId != null ? hotelId : "");
+            captainMap.put("hotel_slug", hotelSlug);
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("token", token);
+            response.put("captain", captainMap);
+
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of(
+                    "success", false,
+                    "message", e.getMessage() != null ? e.getMessage() : "Internal server error during login"
+            ));
         }
-
-        Admin admin = adminOpt.get();
-        if (!passwordEncoder.matches(password, admin.getPassword())) {
-            return ResponseEntity.status(401).body(Map.of("success", false, "message", "Invalid email or password"));
-        }
-
-        if (Boolean.FALSE.equals(admin.getIsActive())) {
-            return ResponseEntity.status(403).body(Map.of("success", false, "message", "Account is disabled"));
-        }
-
-        if (!"CAPTAIN".equals(admin.getRole()) && !"HOTEL_ADMIN".equals(admin.getRole())) {
-            return ResponseEntity.status(403).body(Map.of("success", false, "message", "Access denied. Not a captain account."));
-        }
-
-        Long hotelId = admin.getHotel() != null ? admin.getHotel().getId() : null;
-        String hotelSlug = admin.getHotel() != null && admin.getHotel().getSlug() != null
-                ? admin.getHotel().getSlug() : "";
-        String token = jwtUtil.generateToken(admin.getEmail(), admin.getRole(), hotelId);
-
-        return ResponseEntity.ok(Map.of(
-            "success", true,
-            "token", token,
-            "captain", Map.of(
-                "id", admin.getId(),
-                "name", admin.getName(),
-                "email", admin.getEmail(),
-                "role", admin.getRole(),
-                "hotel_id", hotelId != null ? hotelId : "",
-                "hotel_slug", hotelSlug
-            )
-        ));
     }
 
  // POST /api/staff
