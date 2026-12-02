@@ -370,18 +370,57 @@ public class DashboardController {
                 ? billRepository.findByHotelIdAndCreatedAtBetween(hid, start.atStartOfDay(), end.plusDays(1).atStartOfDay())
                 : List.of();
 
-      if ("payment-summary".equals(type)) {
-    Map<String, double[]> modeMap = new LinkedHashMap<>();
+     if ("payment-summary".equals(type)) {
+    List<Row> list = new ArrayList<>();
 
     if (bills != null && !bills.isEmpty()) {
         for (Bill b : bills) {
             String mode = (b.getPaymentMode() != null && !b.getPaymentMode().isBlank())
                     ? b.getPaymentMode().trim().toUpperCase()
                     : "CASH";
+
+            String tableName = "PARCEL";
+            try {
+                var getOrder = b.getClass().getMethod("getOrder");
+                Object ordObj = getOrder.invoke(b);
+                if (ordObj instanceof Order ord) {
+                    if (ord.getTable() != null) {
+                        var getTName = ord.getTable().getClass().getMethod("getTableName");
+                        Object tNameVal = getTName.invoke(ord.getTable());
+                        if (tNameVal != null && !tNameVal.toString().isBlank()) {
+                            tableName = tNameVal.toString();
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+
+            String settledBy = "Admin";
+            try {
+                for (String getter : List.of("getSettledBy", "getCashierName", "getCaptainName", "getCreatedBy")) {
+                    try {
+                        var m = b.getClass().getMethod(getter);
+                        Object v = m.invoke(b);
+                        if (v != null && !v.toString().isBlank()) {
+                            settledBy = v.toString();
+                            break;
+                        }
+                    } catch (NoSuchMethodException ignored) {}
+                }
+            } catch (Exception ignored) {}
+
+            String timeStr = "";
+            if (b.getCreatedAt() != null) {
+                timeStr = b.getCreatedAt().toLocalTime().toString().substring(0, 5);
+            }
+
             double amt = b.getTotalAmount() != null ? b.getTotalAmount().doubleValue() : 0.0;
-            modeMap.computeIfAbsent(mode, k -> new double[]{0, 0});
-            modeMap.get(mode)[0]++;
-            modeMap.get(mode)[1] += amt;
+
+            list.add(new Row()
+                    .putVal("payment_mode", mode)
+                    .putVal("settled_by", settledBy)
+                    .putVal("table_name", tableName)
+                    .putVal("time", timeStr)
+                    .putVal("grand_total", Math.round(amt)));
         }
     } else {
         for (Order o : orders) {
@@ -398,19 +437,48 @@ public class DashboardController {
                 }
             } catch (Exception ignored) {}
 
+            String tableName = "PARCEL";
+            if (o.getTable() != null) {
+                try {
+                    var getTName = o.getTable().getClass().getMethod("getTableName");
+                    Object tNameVal = getTName.invoke(o.getTable());
+                    if (tNameVal != null && !tNameVal.toString().isBlank()) {
+                        tableName = tNameVal.toString();
+                    }
+                } catch (Exception ignored) {}
+            }
+
+            String settledBy = "Captain / Admin";
+            try {
+                for (String getter : List.of("getCaptainName", "getSettledBy", "getCreatedBy")) {
+                    try {
+                        var m = o.getClass().getMethod(getter);
+                        Object v = m.invoke(o);
+                        if (v != null && !v.toString().isBlank()) {
+                            settledBy = v.toString();
+                            break;
+                        }
+                    } catch (NoSuchMethodException ignored) {}
+                }
+            } catch (Exception ignored) {}
+
+            String timeStr = "";
+            LocalDateTime dt = o.getCreatedAt();
+            if (dt != null) {
+                timeStr = dt.toLocalTime().toString().substring(0, 5);
+            }
+
             double amt = getOrderAmount(o);
-            modeMap.computeIfAbsent(mode, k -> new double[]{0, 0});
-            modeMap.get(mode)[0]++;
-            modeMap.get(mode)[1] += amt;
+
+            list.add(new Row()
+                    .putVal("payment_mode", mode)
+                    .putVal("settled_by", settledBy)
+                    .putVal("table_name", tableName)
+                    .putVal("time", timeStr)
+                    .putVal("grand_total", Math.round(amt)));
         }
     }
 
-    List<Row> list = new ArrayList<>();
-    modeMap.forEach((mode, vals) -> list.add(
-            new Row().putVal("payment_mode", mode)
-                     .putVal("total_orders", (int) vals[0])
-                     .putVal("grand_total", Math.round(vals[1]))
-    ));
     return ResponseEntity.ok(Map.of("success", true, "data", list));
 }
         if ("daily-sales".equals(type) || "day-end".equals(type)) {
