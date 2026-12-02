@@ -1,5 +1,7 @@
 package com.mejwani.controller;
 
+import java.util.HashMap;
+import org.springframework.transaction.annotation.Transactional;
 import com.mejwani.entity.Admin;
 import com.mejwani.entity.Hotel;
 import com.mejwani.repository.AdminRepository;
@@ -67,52 +69,83 @@ public class AdminController {
     }
 
 // POST /api/admin/login
-    @PostMapping("/login")
+  @PostMapping("/login")
+    @Transactional
     public ResponseEntity<?> login(@RequestBody Map<String, Object> body) {
-        String email = body.containsKey("email") ? body.get("email").toString()
-                     : body.containsKey("username") ? body.get("username").toString() : "";
-        String password = body.containsKey("password") ? body.get("password").toString() : "";
+        try {
+            String email = body.containsKey("email") && body.get("email") != null ? body.get("email").toString().trim()
+                         : body.containsKey("username") && body.get("username") != null ? body.get("username").toString().trim() : "";
+            String password = body.containsKey("password") && body.get("password") != null ? body.get("password").toString() : "";
 
-        Optional<Admin> adminOpt = adminRepository.findByEmail(email);
-        if (adminOpt.isEmpty()) {
-            return ResponseEntity.status(401).body(Map.of(
-                "success", false, "message", "Invalid email or password"));
+            if (email.isBlank() || password.isBlank()) {
+                return ResponseEntity.status(401).body(Map.of(
+                    "success", false, "message", "Invalid email or password"));
+            }
+
+            Optional<Admin> adminOpt = adminRepository.findByEmail(email);
+            if (adminOpt.isEmpty()) {
+                return ResponseEntity.status(401).body(Map.of(
+                    "success", false, "message", "Invalid email or password"));
+            }
+
+            Admin admin = adminOpt.get();
+            String storedPassword = admin.getPassword();
+            if (storedPassword == null) {
+                return ResponseEntity.status(401).body(Map.of(
+                    "success", false, "message", "Invalid email or password"));
+            }
+
+            boolean passwordValid = passwordEncoder.matches(password, storedPassword)
+                                    || password.equals(storedPassword);
+
+            if (!passwordValid) {
+                return ResponseEntity.status(401).body(Map.of(
+                    "success", false, "message", "Invalid email or password"));
+            }
+
+            if (!storedPassword.startsWith("$2a$")) {
+                admin.setPassword(passwordEncoder.encode(password));
+                adminRepository.save(admin);
+            }
+
+            Long hotelId = null;
+            String hotelSlug = "";
+            try {
+                if (admin.getHotel() != null) {
+                    hotelId = admin.getHotel().getId();
+                    if (admin.getHotel().getSlug() != null) {
+                        hotelSlug = admin.getHotel().getSlug();
+                    }
+                }
+            } catch (Exception ignored) {
+                hotelId = null;
+                hotelSlug = "";
+            }
+
+            String role = admin.getRole() != null ? admin.getRole() : "HOTEL_ADMIN";
+            String token = jwtUtil.generateToken(admin.getEmail(), role, hotelId);
+
+            Map<String, Object> adminMap = new HashMap<>();
+            adminMap.put("id", admin.getId());
+            adminMap.put("name", admin.getName() != null ? admin.getName() : "Admin");
+            adminMap.put("email", admin.getEmail());
+            adminMap.put("role", role);
+            adminMap.put("hotel_id", hotelId != null ? hotelId : "");
+            adminMap.put("hotelId", hotelId != null ? hotelId : "");
+            adminMap.put("hotel_slug", hotelSlug);
+
+            Map<String, Object> res = new HashMap<>();
+            res.put("success", true);
+            res.put("token", token);
+            res.put("admin", adminMap);
+            return ResponseEntity.ok(res);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of(
+                "success", false,
+                "message", "Login error: " + e.getMessage()
+            ));
         }
-
-        Admin admin = adminOpt.get();
-        
-        // दोन्ही पद्धती तपासा: BCrypt हॅश किंवा साधे प्लेन टेक्स्ट
-        boolean passwordValid = passwordEncoder.matches(password, admin.getPassword()) 
-                                || password.equals(admin.getPassword());
-
-        if (!passwordValid) {
-            return ResponseEntity.status(401).body(Map.of(
-                "success", false, "message", "Invalid email or password"));
-        }
-
-        // जर पासवर्ड प्लेन टेक्स्ट असेल, तर तो आपोआप BCrypt मध्ये सुरक्षित करून सेव्ह होईल
-        if (!admin.getPassword().startsWith("$2a$")) {
-            admin.setPassword(passwordEncoder.encode(password));
-            adminRepository.save(admin);
-        }
-
-        Long hotelId = admin.getHotel() != null ? admin.getHotel().getId() : null;
-        String hotelSlug = admin.getHotel() != null && admin.getHotel().getSlug() != null ? admin.getHotel().getSlug() : "";
-        String token = jwtUtil.generateToken(admin.getEmail(), admin.getRole(), hotelId);
-
-        return ResponseEntity.ok(Map.of(
-            "success", true,
-            "token", token,
-            "admin", Map.of(
-                "id", admin.getId(),
-                "name", admin.getName(),
-                "email", admin.getEmail(),
-                "role", admin.getRole(),
-                "hotel_id", hotelId != null ? hotelId : "",
-                "hotelId", hotelId != null ? hotelId : "",
-                "hotel_slug", hotelSlug
-            )
-        ));
     }
     // GET /api/admin/me
     @GetMapping("/me")
