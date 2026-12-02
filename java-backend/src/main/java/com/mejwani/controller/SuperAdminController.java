@@ -11,7 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-
+import org.springframework.transaction.annotation.Transactional;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -121,16 +121,23 @@ public class SuperAdminController {
         m.put("role", a.getRole());
         m.put("is_active", a.getIsActive());
         m.put("created_at", a.getCreatedAt());
-        if (a.getHotel() != null) {
-            m.put("hotel_id", a.getHotel().getId());
-            m.put("hotel_name", a.getHotel().getName());
-        } else {
-            m.put("hotel_id", null);
-            m.put("hotel_name", null);
+
+        Long hotelId = null;
+        String hotelName = null;
+        try {
+            if (a.getHotel() != null) {
+                hotelId = a.getHotel().getId();
+                hotelName = a.getHotel().getName();
+            }
+        } catch (Exception ignored) {
+            hotelId = null;
+            hotelName = null;
         }
+        m.put("hotel_id", hotelId);
+        m.put("hotel_name", hotelName);
         return m;
     }
-
+    
     @GetMapping("/hotels")
     public ResponseEntity<?> getAllHotels() {
         List<Map<String, Object>> hotels = hotelRepository.findAll().stream()
@@ -311,11 +318,21 @@ public class SuperAdminController {
         return ResponseEntity.ok(Map.of("success", true, "message", "Hotel deleted"));
     }
 
-    @GetMapping("/admins")
+   @GetMapping("/admins")
+    @Transactional(readOnly = true)
     public ResponseEntity<?> getAllAdmins() {
-        List<Map<String, Object>> admins = adminRepository.findAll().stream()
-                .map(this::serializeAdmin).toList();
-        return ResponseEntity.ok(Map.of("success", true, "data", admins));
+        try {
+            var admins = adminRepository.findAll().stream()
+                    .map(this::serializeAdmin)
+                    .toList();
+            return ResponseEntity.ok(Map.of("success", true, "data", admins));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of(
+                    "success", false,
+                    "message", "Failed to load admins: " + e.getMessage()
+            ));
+        }
     }
 
     @PostMapping("/admins")
