@@ -370,24 +370,49 @@ public class DashboardController {
                 ? billRepository.findByHotelIdAndCreatedAtBetween(hid, start.atStartOfDay(), end.plusDays(1).atStartOfDay())
                 : List.of();
 
-        if ("payment-summary".equals(type)) {
-            Map<String, double[]> modeMap = new LinkedHashMap<>();
-            for (Bill b : bills) {
-                String mode = b.getPaymentMode() != null ? b.getPaymentMode().toUpperCase() : "CASH";
-                double amt = b.getTotalAmount() != null ? b.getTotalAmount().doubleValue() : 0.0;
-                modeMap.computeIfAbsent(mode, k -> new double[]{0, 0});
-                modeMap.get(mode)[0]++;
-                modeMap.get(mode)[1] += amt;
-            }
-            List<Row> list = new ArrayList<>();
-            modeMap.forEach((mode, vals) -> list.add(
-                    new Row().putVal("payment_mode", mode)
-                             .putVal("total_orders", (int) vals[0])
-                             .putVal("grand_total", Math.round(vals[1]))
-            ));
-            return ResponseEntity.ok(Map.of("success", true, "data", list));
-        }
+      if ("payment-summary".equals(type)) {
+    Map<String, double[]> modeMap = new LinkedHashMap<>();
 
+    if (bills != null && !bills.isEmpty()) {
+        for (Bill b : bills) {
+            String mode = (b.getPaymentMode() != null && !b.getPaymentMode().isBlank())
+                    ? b.getPaymentMode().trim().toUpperCase()
+                    : "CASH";
+            double amt = b.getTotalAmount() != null ? b.getTotalAmount().doubleValue() : 0.0;
+            modeMap.computeIfAbsent(mode, k -> new double[]{0, 0});
+            modeMap.get(mode)[0]++;
+            modeMap.get(mode)[1] += amt;
+        }
+    } else {
+        for (Order o : orders) {
+            if (!isValidRevenueOrder(o)) continue;
+            String st = o.getStatus() != null ? o.getStatus().toUpperCase() : "";
+            if (!"COMPLETED".equals(st) && !"PAID".equals(st) && !"SETTLED".equals(st)) continue;
+
+            String mode = "CASH";
+            try {
+                var m = o.getClass().getMethod("getPaymentMode");
+                Object val = m.invoke(o);
+                if (val != null && !val.toString().isBlank()) {
+                    mode = val.toString().trim().toUpperCase();
+                }
+            } catch (Exception ignored) {}
+
+            double amt = getOrderAmount(o);
+            modeMap.computeIfAbsent(mode, k -> new double[]{0, 0});
+            modeMap.get(mode)[0]++;
+            modeMap.get(mode)[1] += amt;
+        }
+    }
+
+    List<Row> list = new ArrayList<>();
+    modeMap.forEach((mode, vals) -> list.add(
+            new Row().putVal("payment_mode", mode)
+                     .putVal("total_orders", (int) vals[0])
+                     .putVal("grand_total", Math.round(vals[1]))
+    ));
+    return ResponseEntity.ok(Map.of("success", true, "data", list));
+}
         if ("daily-sales".equals(type) || "day-end".equals(type)) {
             Map<LocalDate, List<Order>> byDate = orders.stream()
                     .filter(o -> o.getCreatedAt() != null)

@@ -486,8 +486,7 @@ export default function AdminOverview() {
 
   // Item Sales Report states
   const [reportStartDate, setReportStartDate] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+    return new Date().toISOString().split('T')[0];
   });
   const [reportEndDate, setReportEndDate] = useState(() => {
     return new Date().toISOString().split('T')[0];
@@ -501,8 +500,7 @@ export default function AdminOverview() {
   const [activeReport, setActiveReport] = useState(null);
   const [activeReportTitle, setActiveReportTitle] = useState('');
   const [reportsFromDate, setReportsFromDate] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+    return new Date().toISOString().split('T')[0];
   });
   const [reportsToDate, setReportsToDate] = useState(() => {
     return new Date().toISOString().split('T')[0];
@@ -523,7 +521,14 @@ export default function AdminOverview() {
     try {
       setReportLoading(true);
       setReportError(null);
-      const response = await axios.get(`${API_BASE}/dashboard/item-sales-report?startDate=${reportStartDate}&endDate=${reportEndDate}`);
+      const hotelId =
+        adminUser.hotel_id ||
+        adminUser.hotelId ||
+        localStorage.getItem('mejwani_hotel_id') ||
+        '1';
+      const response = await axios.get(
+        `${API_BASE}/dashboard/item-sales-report?startDate=${reportStartDate}&endDate=${reportEndDate}&hotelId=${hotelId}`
+      );
       if (response.data.success) {
         const data = response.data?.data;
         const categories = Array.isArray(data?.categories) ? data.categories : [];
@@ -602,7 +607,11 @@ export default function AdminOverview() {
     setReportsLoading(true);
     setReportsError(null);
     try {
-      const hotelId = adminUser.hotel_id || localStorage.getItem('mejwani_hotel_id') || '1';
+      const hotelId =
+        adminUser.hotel_id ||
+        adminUser.hotelId ||
+        localStorage.getItem('mejwani_hotel_id') ||
+        '1';
       
       let endpoint = '';
       if (reportType === 'item-wise') {
@@ -1518,15 +1527,15 @@ export default function AdminOverview() {
                             <th className="px-4 py-3 text-right">Grand Total</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium text-slate-800 dark:text-slate-200">
                           {reportsData.map((row, idx) => (
                             <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                              <td className="px-4 py-3 font-bold">{formatDateDDMMYYYY(row.date)}</td>
-                              <td className="px-4 py-3">{row.total_orders}</td>
-                              <td className="px-4 py-3">₹{parseFloat(row.subtotal).toFixed(2)}</td>
-                              <td className="px-4 py-3">₹{parseFloat(row.cgst).toFixed(2)}</td>
-                              <td className="px-4 py-3">₹{parseFloat(row.sgst).toFixed(2)}</td>
-                              <td className="px-4 py-3 text-right font-black text-orange-500">₹{parseFloat(row.grand_total).toFixed(0)}</td>
+                              <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">{formatDateDDMMYYYY(row.date)}</td>
+                              <td className="px-4 py-3">{row.total_orders ?? 0}</td>
+                              <td className="px-4 py-3">₹{parseFloat(row.subtotal || 0).toFixed(2)}</td>
+                              <td className="px-4 py-3">₹{parseFloat(row.cgst || 0).toFixed(2)}</td>
+                              <td className="px-4 py-3">₹{parseFloat(row.sgst || 0).toFixed(2)}</td>
+                              <td className="px-4 py-3 text-right font-black text-orange-500">₹{parseFloat(row.grand_total || 0).toFixed(0)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -1548,17 +1557,17 @@ export default function AdminOverview() {
                             <th className="px-4 py-3 text-right">Day Total</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium text-slate-800 dark:text-slate-200">
                           {reportsData.map((row, idx) => (
                             <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                              <td className="px-4 py-3 font-bold">{formatDateDDMMYYYY(row.date)}</td>
-                              <td className="px-4 py-3 text-emerald-600 font-bold">{row.completed_orders}</td>
-                              <td className="px-4 py-3 text-rose-500 font-bold">{row.cancelled_orders}</td>
-                              <td className="px-4 py-3">₹{parseFloat(row.subtotal).toFixed(2)}</td>
-                              <td className="px-4 py-3">₹{(parseFloat(row.cgst) + parseFloat(row.sgst)).toFixed(2)}</td>
-                              <td className="px-4 py-3">₹{parseFloat(row.dining_total).toFixed(2)}</td>
-                              <td className="px-4 py-3">₹{parseFloat(row.parcel_total).toFixed(2)}</td>
-                              <td className="px-4 py-3 text-right font-black text-orange-500">₹{parseFloat(row.grand_total).toFixed(0)}</td>
+                              <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">{formatDateDDMMYYYY(row.date)}</td>
+                              <td className="px-4 py-3 text-emerald-500 font-bold">{row.completed_orders ?? 0}</td>
+                              <td className="px-4 py-3 text-rose-500 font-bold">{row.cancelled_orders ?? 0}</td>
+                              <td className="px-4 py-3">₹{parseFloat(row.subtotal || 0).toFixed(2)}</td>
+                              <td className="px-4 py-3">₹{(parseFloat(row.cgst || 0) + parseFloat(row.sgst || 0)).toFixed(2)}</td>
+                              <td className="px-4 py-3">₹{parseFloat(row.dining_total || 0).toFixed(2)}</td>
+                              <td className="px-4 py-3">₹{parseFloat(row.parcel_total || 0).toFixed(2)}</td>
+                              <td className="px-4 py-3 text-right font-black text-orange-500">₹{parseFloat(row.grand_total || 0).toFixed(0)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -1575,12 +1584,12 @@ export default function AdminOverview() {
                             <th className="px-4 py-3 text-right">Grand Total</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium text-slate-800 dark:text-slate-200">
                           {reportsData.map((row, idx) => (
                             <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                              <td className="px-4 py-3 font-bold text-slate-900 dark:text-white uppercase">{row.payment_mode}</td>
-                              <td className="px-4 py-3">{row.total_orders} bills</td>
-                              <td className="px-4 py-3 text-right font-black text-orange-500">₹{parseFloat(row.grand_total).toFixed(0)}</td>
+                              <td className="px-4 py-3 font-bold text-slate-900 dark:text-white uppercase">{row.payment_mode || 'CASH'}</td>
+                              <td className="px-4 py-3">{row.total_orders ?? 0} bills</td>
+                              <td className="px-4 py-3 text-right font-black text-orange-500">₹{parseFloat(row.grand_total || 0).toFixed(0)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -1597,7 +1606,7 @@ export default function AdminOverview() {
                             <th className="px-4 py-3 text-right">Subtotal Revenue</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium text-slate-800 dark:text-slate-200">
                           {reportsData.map((row, idx) => (
                             <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
                               <td className="px-4 py-3 font-bold text-slate-900 dark:text-white uppercase">{row.category_name}</td>
@@ -1621,7 +1630,7 @@ export default function AdminOverview() {
                             <th className="px-4 py-3 text-right">Avg Settlement Turnaround</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium text-slate-800 dark:text-slate-200">
                           {reportsData.map((row, idx) => (
                             <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
                               <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">{row.captain_name}</td>
@@ -1645,10 +1654,10 @@ export default function AdminOverview() {
                             <th className="px-4 py-3 text-right">Avg Session Duration</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium text-slate-800 dark:text-slate-200">
                           {reportsData.map((row, idx) => (
                             <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                              <td className="px-4 py-3 font-bold">{formatDateDDMMYYYY(row.date)}</td>
+                              <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">{formatDateDDMMYYYY(row.date)}</td>
                               <td className="px-4 py-3">{row.total_sessions} visits</td>
                               <td className="px-4 py-3 text-right font-semibold text-slate-500">{parseFloat(row.avg_session_duration_mins).toFixed(1)} mins</td>
                             </tr>
