@@ -214,10 +214,23 @@ export default function OrdersPage() {
   const blinkTimerRef = useRef(null);
   const recentlySettledOrderIdsRef = useRef(new Set());
   const recentlySettledTableIdsRef = useRef(new Set());
+  const authBlockedRef = useRef(false);
 
   const [upiPaymentState, setUpiPaymentState] = useState('IDLE'); // 'IDLE' | 'WAITING' | 'SUCCESS'
   const [selectedUpiApp, setSelectedUpiApp] = useState('GPAY');
   const upiSettleTimerRef = useRef(null);
+
+  const handleAuthStatus = useCallback((status) => {
+    if (status === 401 || status === 403) {
+      authBlockedRef.current = true;
+      toast.error('Session unauthorized (403). Please log in again.', {
+        id: 'orders-auth-403',
+        duration: 6000
+      });
+      return true;
+    }
+    return false;
+  }, []);
 
   const markRecentlySettled = useCallback((orderId, tableId) => {
     if (orderId != null) {
@@ -454,6 +467,7 @@ export default function OrdersPage() {
     const fetchPrinterConfig = async () => {
       try {
         const resp = await authorizedFetch(`${API_BASE}/print-agent/status`);
+        if (handleAuthStatus(resp.status)) return;
         const data = await safeParseJson(resp);
         if (resp.ok && data && data.success && data.agent) {
           const config =
@@ -472,7 +486,7 @@ export default function OrdersPage() {
       }
     };
     fetchPrinterConfig();
-  }, []);
+  }, [handleAuthStatus]);
 
   const [isSubmittingDirectOrder, setIsSubmittingDirectOrder] = useState(false);
 
@@ -523,6 +537,7 @@ export default function OrdersPage() {
       const hotelId = adminUser.hotel_id || adminUser.hotelId || localStorage.getItem('mejwani_hotel_id') || '';
       const hotelParam = hotelId ? `?hotelId=${hotelId}` : '';
       const res = await authorizedFetch(`${API_BASE}/menu${hotelParam}`);
+      if (handleAuthStatus(res.status)) return;
       const data = await safeParseJson(res);
       if (res.ok && data.success) {
         setCachedMenu(data.data);
@@ -678,6 +693,7 @@ export default function OrdersPage() {
   };
 
   const fetchTables = useCallback(async () => {
+    if (authBlockedRef.current) return;
     try {
       const adminUser = JSON.parse(localStorage.getItem('mejwani_admin_user') || '{}');
       const hotelId = adminUser.hotel_id || adminUser.hotelId || localStorage.getItem('mejwani_hotel_id') || '';
@@ -685,6 +701,7 @@ export default function OrdersPage() {
       const tablesRes = await authorizedFetch(
         `${API_BASE}/tables${hotelParam}${hotelParam ? '&' : '?'}t=${Date.now()}`
       );
+      if (handleAuthStatus(tablesRes.status)) return;
 
       const tablesData = await safeParseJson(tablesRes);
       if (tablesRes.ok && tablesData.success) {
@@ -708,9 +725,10 @@ export default function OrdersPage() {
     } catch (err) {
       console.error('[Orders] Fetch tables issue:', err);
     }
-  }, []);
+  }, [handleAuthStatus]);
 
   const fetchOrders = useCallback(async () => {
+    if (authBlockedRef.current) return;
     try {
       const adminUser = JSON.parse(localStorage.getItem('mejwani_admin_user') || '{}');
       const hotelId = adminUser.hotel_id || adminUser.hotelId || localStorage.getItem('mejwani_hotel_id') || '';
@@ -718,6 +736,8 @@ export default function OrdersPage() {
       const ordersRes = await authorizedFetch(
         `${API_BASE}/orders${hotelParam}${hotelParam ? '&' : '?'}t=${Date.now()}`
       );
+      if (handleAuthStatus(ordersRes.status)) return;
+
       const ordersData = await safeParseJson(ordersRes);
       if (ordersRes.ok && ordersData.success) {
         const rawList = Array.isArray(ordersData.data)
@@ -735,33 +755,38 @@ export default function OrdersPage() {
     } catch (err) {
       console.error('[Orders] Fetch orders issue:', err);
     }
-  }, []);
+  }, [handleAuthStatus]);
 
   const fetchSales = useCallback(async () => {
+    if (authBlockedRef.current) return;
     try {
       const adminUser = JSON.parse(localStorage.getItem('mejwani_admin_user') || '{}');
       const hotelId = adminUser.hotel_id || adminUser.hotelId || localStorage.getItem('mejwani_hotel_id') || '';
       const hotelParam = hotelId ? `?hotelId=${hotelId}` : '';
-      await authorizedFetch(`${API_BASE}/orders/today/sales${hotelParam}${hotelParam ? '&' : '?'}t=${Date.now()}`);
+      const res = await authorizedFetch(`${API_BASE}/orders/today/sales${hotelParam}${hotelParam ? '&' : '?'}t=${Date.now()}`);
+      handleAuthStatus(res.status);
     } catch (err) {
       console.error('[Orders] Fetch sales issue:', err);
     }
-  }, []);
+  }, [handleAuthStatus]);
 
   const fetchParcels = useCallback(async () => {
+    if (authBlockedRef.current) return;
     try {
       const adminUser = JSON.parse(localStorage.getItem('mejwani_admin_user') || '{}');
       const hotelId = adminUser.hotel_id || adminUser.hotelId || localStorage.getItem('mejwani_hotel_id') || '';
       const todayKey = new Date().toISOString().split('T')[0];
-      await authorizedFetch(
+      const res = await authorizedFetch(
         `${API_BASE}/parcels?date=${todayKey}${hotelId ? '&hotelId=' + hotelId : ''}&t=${Date.now()}`
       );
+      handleAuthStatus(res.status);
     } catch (err) {
       console.error('[Orders] Fetch parcels issue:', err);
     }
-  }, []);
+  }, [handleAuthStatus]);
 
   const fetchCaptainRequests = useCallback(async () => {
+    if (authBlockedRef.current) return;
     try {
       const adminUser = JSON.parse(localStorage.getItem('mejwani_admin_user') || '{}');
       const hotelId = adminUser.hotel_id || adminUser.hotelId || localStorage.getItem('mejwani_hotel_id') || '';
@@ -769,6 +794,8 @@ export default function OrdersPage() {
       const res = await authorizedFetch(
         `${API_BASE}/customer/active-captain-requests${hotelParam}${hotelParam ? '&' : '?'}t=${Date.now()}`
       );
+      if (handleAuthStatus(res.status)) return;
+
       const data = await safeParseJson(res);
       if (res.ok && data.success) {
         setCaptainRequests(data.data || []);
@@ -776,9 +803,13 @@ export default function OrdersPage() {
     } catch (err) {
       console.error('[Orders] Fetch captain requests issue:', err);
     }
-  }, []);
+  }, [handleAuthStatus]);
 
   const syncOperationalState = useCallback(async () => {
+    if (authBlockedRef.current) {
+      setLoading(false);
+      return;
+    }
     try {
       await Promise.all([
         fetchTables(),
@@ -795,6 +826,7 @@ export default function OrdersPage() {
   }, [fetchTables, fetchOrders, fetchSales, fetchParcels, fetchCaptainRequests]);
 
   const syncTableState = useCallback(async () => {
+    if (authBlockedRef.current) return;
     try {
       await Promise.all([fetchTables(), fetchOrders()]);
     } catch (err) {
@@ -1427,7 +1459,9 @@ export default function OrdersPage() {
     window.addEventListener('mejwani-settings-updated', handleSettingsUpdated);
 
     const timer = setInterval(() => {
-      syncTableState();
+      if (!authBlockedRef.current) {
+        syncTableState();
+      }
     }, 10000);
 
     const debounceTimers = {
@@ -1436,11 +1470,13 @@ export default function OrdersPage() {
     };
 
     const triggerDebounced = (key, fn) => {
+      if (authBlockedRef.current) return;
       if (debounceTimers[key]) clearTimeout(debounceTimers[key]);
       debounceTimers[key] = setTimeout(fn, 50);
     };
 
     const handleNewOrder = () => {
+      if (authBlockedRef.current) return;
       playAlertChime();
       triggerDebounced('sync', () => {
         syncOperationalState();
@@ -1448,12 +1484,14 @@ export default function OrdersPage() {
     };
 
     const handleTableReleased = () => {
+      if (authBlockedRef.current) return;
       triggerDebounced('syncTable', () => {
         syncTableState();
       });
     };
 
     const handleTableActivity = () => {
+      if (authBlockedRef.current) return;
       triggerDebounced('syncTable', () => {
         syncTableState();
       });
@@ -1569,7 +1607,9 @@ export default function OrdersPage() {
       if (hotelId) {
         socket.emit('join-hotel-room', `${hotelId}:admin`);
       }
-      syncTableState();
+      if (!authBlockedRef.current) {
+        syncTableState();
+      }
     };
 
     const handleKotPrintAcknowledged = (data) => {
@@ -1656,6 +1696,7 @@ export default function OrdersPage() {
   ]);
 
   useEffect(() => {
+    if (authBlockedRef.current) return;
     if (!orders || orders.length === 0) return;
 
     const unprintedOrders = orders.filter(
@@ -1665,6 +1706,7 @@ export default function OrdersPage() {
     if (unprintedOrders.length === 0) return;
 
     unprintedOrders.forEach(async (order) => {
+      if (authBlockedRef.current) return;
       if (printingKotIds.current.has(order.id)) return;
 
       printingKotIds.current.add(order.id);
@@ -1694,6 +1736,8 @@ export default function OrdersPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(kotData)
         });
+
+        if (handleAuthStatus(printRes.status)) return;
 
         const printData = await safeParseJson(printRes);
         if (!printRes.ok || !printData.success) {
@@ -1744,7 +1788,7 @@ export default function OrdersPage() {
         });
       }
     });
-  }, [orders, systemSettings, startAckTimeout, onPrintJobAcknowledgedLocal, syncOperationalState, navigate]);
+  }, [orders, systemSettings, startAckTimeout, onPrintJobAcknowledgedLocal, syncOperationalState, navigate, handleAuthStatus]);
 
   useEffect(() => {
     if (!selectedTableLive) {
@@ -3159,7 +3203,7 @@ export default function OrdersPage() {
 
                                 <div className="flex-1 space-y-2.5 w-full">
                                   <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 leading-relaxed">
-                                    Selected {activeUpiAppOption.label}  QR ({activeUpiAppOption.handle}). Click below to mark payment successful and auto-settle.
+                                    Selected {activeUpiAppOption.label} QR ({activeUpiAppOption.handle}). Click below to mark payment successful and auto-settle.
                                   </p>
                                   <button
                                     type="button"
