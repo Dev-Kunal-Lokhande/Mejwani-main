@@ -1,36 +1,31 @@
-/**
- * DiningTimer — occupiedAt-based MM:SS stopwatch.
- *
- * Props:
- *   occupiedAt   {string|null}  ISO timestamp string set by the backend when the
- *                               table first became occupied (first KOT printed).
- *                               Null → renders nothing (VACANT / CUSTOMER REQUEST).
- *   isBillPending {boolean}     When true, the timer is frozen at the current elapsed
- *                               value and no interval runs. Default false.
- *
- * Behaviour:
- *   - OCCUPIED  : counts up every second from occupiedAt → now
- *   - BILL_PENDING: shows frozen elapsed value (no interval)
- *   - VACANT / null occupiedAt: renders nothing
- *   - Never reads createdAt, updatedAt, kotPrintedAt or any DB order timestamp
- */
 import React, { useState, useEffect } from 'react';
 import { formatMmSs } from '../../utils/diningTimer';
 
-const MAX_SANITY_SECONDS = 24 * 60 * 60; // 24 hours guard against stale DB occupied_at timestamps
+const MAX_SANITY_SECONDS = 24 * 60 * 60;
 
 function parseOccupiedTimeMs(occupiedAt) {
   if (!occupiedAt) return NaN;
   if (occupiedAt instanceof Date) {
     return occupiedAt.getTime();
   }
+  if (typeof occupiedAt === 'number') {
+    return occupiedAt;
+  }
+
   const raw = String(occupiedAt).trim();
   if (!raw) return NaN;
 
   // Normalize SQL datetime space to ISO 'T'
-  const normalized = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}/.test(raw)
+  let normalized = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}/.test(raw)
     ? raw.replace(' ', 'T')
     : raw;
+
+  // If ISO datetime has no timezone offset/Z, treat as UTC if backend runs in UTC
+  // (Remove '+ "Z"' below if backend already sends local IST time without Z)
+  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(normalized) && !hasTimezone) {
+    normalized = `${normalized}Z`;
+  }
 
   return new Date(normalized).getTime();
 }
@@ -59,7 +54,6 @@ export default function DiningTimer({ occupiedAt, isBillPending = false }) {
         return;
       }
 
-      // If occupied_at is from a stale/unreleased historical session (> 24 hrs), show 00:00
       if (elapsedSeconds > MAX_SANITY_SECONDS) {
         setDisplay(formatMmSs(0));
         return;
