@@ -669,11 +669,13 @@ export default function AdminOverview() {
       ]);
     } else if (reportType === 'payment-summary') {
       reportSubType = 'Payment Mode Collection Summary';
-      headers = ['Payment Mode', 'Total Bills Settled', 'Grand Total (Rs.)'];
+      headers = ['Payment Mode', 'Settled By', 'Table Name', 'Time', 'Amount (Rs.)'];
       rows = (Array.isArray(data) ? data : []).map((r) => [
-        String(r.payment_mode || '').toUpperCase(),
-        `${r.total_orders} bills`,
-        Number(r.grand_total || 0).toFixed(2),
+        String(r.payment_mode || r.paymentMode || 'CASH').toUpperCase(),
+        r.settled_by || r.settledBy || r.captain_name || 'Admin',
+        r.table_name || r.tableName || 'Parcel',
+        r.time || r.settled_time || '-',
+        Number(r.grand_total ?? r.amount ?? 0).toFixed(2),
       ]);
     } else if (reportType === 'category-wise') {
       reportSubType = 'Category Revenue Breakdown';
@@ -1580,16 +1582,30 @@ export default function AdminOverview() {
                         <thead>
                           <tr className="bg-slate-50 dark:bg-slate-800 text-[10px] font-black uppercase tracking-wider text-slate-400 border-b border-slate-200 dark:border-slate-700">
                             <th className="px-4 py-3">Payment Mode</th>
-                            <th className="px-4 py-3">Total Bills Settle</th>
-                            <th className="px-4 py-3 text-right">Grand Total</th>
+                            <th className="px-4 py-3">Settled By</th>
+                            <th className="px-4 py-3">Table Name</th>
+                            <th className="px-4 py-3">Time</th>
+                            <th className="px-4 py-3 text-right">Amount</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium text-slate-800 dark:text-slate-200">
                           {reportsData.map((row, idx) => (
                             <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                              <td className="px-4 py-3 font-bold text-slate-900 dark:text-white uppercase">{row.payment_mode || 'CASH'}</td>
-                              <td className="px-4 py-3">{row.total_orders ?? 0} bills</td>
-                              <td className="px-4 py-3 text-right font-black text-orange-500">₹{parseFloat(row.grand_total || 0).toFixed(0)}</td>
+                              <td className="px-4 py-3 font-bold text-slate-900 dark:text-white uppercase">
+                                {row.payment_mode || row.paymentMode || 'CASH'}
+                              </td>
+                              <td className="px-4 py-3">
+                                {row.settled_by || row.settledBy || row.captain_name || 'Admin'}
+                              </td>
+                              <td className="px-4 py-3 font-semibold">
+                                {row.table_name || row.tableName || 'Parcel'}
+                              </td>
+                              <td className="px-4 py-3 font-mono">
+                                {row.time || row.settled_time || '-'}
+                              </td>
+                              <td className="px-4 py-3 text-right font-black text-orange-500">
+                                ₹{parseFloat(row.grand_total ?? row.amount ?? 0).toFixed(0)}
+                              </td>
                             </tr>
                           ))}
                         </tbody>
