@@ -541,6 +541,73 @@ public class DashboardController {
                                   .putVal("grand_total", total));
             });
             return ResponseEntity.ok(Map.of("success", true, "data", list));
+        }if ("captain-performance".equals(type)) {
+            Map<String, List<Order>> byCaptain = new LinkedHashMap<>();
+            for (Order o : orders) {
+                if (!isValidRevenueOrder(o)) continue;
+                String cap = (o.getCaptainName() != null && !o.getCaptainName().isBlank())
+                        ? o.getCaptainName().trim()
+                        : "Admin / Direct";
+                byCaptain.computeIfAbsent(cap, k -> new ArrayList<>()).add(o);
+            }
+
+            List<Row> list = new ArrayList<>();
+            byCaptain.forEach((capName, capOrders) -> {
+                long tablesServed = capOrders.size();
+                double totalSales = capOrders.stream().mapToDouble(this::getOrderAmount).sum();
+                double avgBill = tablesServed > 0 ? totalSales / tablesServed : 0.0;
+
+                double totalMins = 0.0;
+                int timedCount = 0;
+                for (Order o : capOrders) {
+                    LocalDateTime startTs = o.getCreatedAt();
+                    LocalDateTime endTs = o.getBillCreatedAt() != null ? o.getBillCreatedAt() : o.getUpdatedAt();
+                    if (startTs != null && endTs != null && !endTs.isBefore(startTs)) {
+                        long mins = java.time.Duration.between(startTs, endTs).toMinutes();
+                        totalMins += mins;
+                        timedCount++;
+                    }
+                }
+                double avgTurnaround = timedCount > 0 ? totalMins / timedCount : 0.0;
+
+                list.add(new Row()
+                        .putVal("captain_name", capName)
+                        .putVal("total_tables_served", tablesServed)
+                        .putVal("completed_sales", Math.round(totalSales))
+                        .putVal("average_bill_value", Math.round(avgBill))
+                        .putVal("avg_settlement_time_mins", Math.round(avgTurnaround * 10.0) / 10.0));
+            });
+
+            return ResponseEntity.ok(Map.of("success", true, "data", list));
+        }
+
+        if ("customer-visits".equals(type)) {
+            Map<LocalDate, List<Order>> byDate = orders.stream()
+                    .filter(o -> isValidRevenueOrder(o) && o.getCreatedAt() != null)
+                    .collect(Collectors.groupingBy(o -> o.getCreatedAt().toLocalDate(), TreeMap::new, Collectors.toList()));
+
+            List<Row> list = new ArrayList<>();
+            byDate.forEach((date, dayOrders) -> {
+                long totalSessions = dayOrders.size();
+                double totalMins = 0.0;
+                int timedCount = 0;
+                for (Order o : dayOrders) {
+                    LocalDateTime startTs = o.getCreatedAt();
+                    LocalDateTime endTs = o.getBillCreatedAt() != null ? o.getBillCreatedAt() : o.getUpdatedAt();
+                    if (startTs != null && endTs != null && !endTs.isBefore(startTs)) {
+                        totalMins += java.time.Duration.between(startTs, endTs).toMinutes();
+                        timedCount++;
+                    }
+                }
+                double avgDuration = timedCount > 0 ? totalMins / timedCount : 0.0;
+
+                list.add(new Row()
+                        .putVal("date", date.toString())
+                        .putVal("total_sessions", totalSessions)
+                        .putVal("avg_session_duration_mins", Math.round(avgDuration * 10.0) / 10.0));
+            });
+
+            return ResponseEntity.ok(Map.of("success", true, "data", list));
         }
 
         return ResponseEntity.ok(Map.of("success", true, "data", List.of()));
