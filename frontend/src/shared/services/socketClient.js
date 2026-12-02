@@ -29,7 +29,8 @@ const token = getAuthToken();
 const shouldConnectSocket = Boolean(SOCKET_URL);
 
 const socket = io(SOCKET_URL, {
-  transports: ['polling', 'websocket'],
+  transports: ['polling'],
+  upgrade: false,
   autoConnect: shouldConnectSocket,
   reconnection: shouldConnectSocket,
   reconnectionAttempts: shouldConnectSocket ? Infinity : 0,
