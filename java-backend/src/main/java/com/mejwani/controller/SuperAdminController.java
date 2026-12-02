@@ -36,9 +36,9 @@ public class SuperAdminController {
 
     private final Map<String, Object> platformSettings = initDefaultSettings();
     private final AtomicLong paymentSeq = new AtomicLong(1001);
-    private final List<Map<String, Object>> paymentRecords = Collections.synchronizedList(new ArrayList<>());
+    private final List> paymentRecords = Collections.synchronizedList(new ArrayList<>());
     private final Map<String, byte[]> backupSnapshots = new ConcurrentHashMap<>();
-    private final List<Map<String, Object>> backupMetadataList = Collections.synchronizedList(new ArrayList<>());
+    private final List> backupMetadataList = Collections.synchronizedList(new ArrayList<>());
 
     private static Map<String, Object> initDefaultSettings() {
         Map<String, Object> smtp = new HashMap<>();
@@ -129,7 +129,7 @@ public class SuperAdminController {
 
     @GetMapping("/hotels")
     public ResponseEntity<?> getAllHotels() {
-        List<Map<String, Object>> hotels = hotelRepository.findAll().stream()
+        List> hotels = hotelRepository.findAll().stream()
                 .map(this::serializeHotel).toList();
         return ResponseEntity.ok(Map.of("success", true, "data", hotels));
     }
@@ -145,60 +145,80 @@ public class SuperAdminController {
             @RequestParam(value = "status", required = false, defaultValue = "active") String status,
             @RequestParam(value = "cover_image", required = false) MultipartFile coverImage,
             @RequestParam(value = "qr_pamphlet", required = false) MultipartFile qrPamphlet) {
+        try {
+            if (name == null || name.isBlank()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Hotel name is required"));
+            }
 
-        String coverImageUrl = saveFile(coverImage, "cover");
-        String qrPamphletUrl = saveFile(qrPamphlet, "qr");
-        String slug = name.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
-        String resolvedStatus = status != null && !status.isBlank() ? status : "active";
+            String coverImageUrl = saveFile(coverImage, "cover");
+            String qrPamphletUrl = saveFile(qrPamphlet, "qr");
 
-        Hotel hotel = Hotel.builder()
-                .name(name)
-                .ownerName(ownerName)
-                .email(email)
-                .phone(phone)
-                .address(address)
-                .plan(plan != null && !plan.isBlank() ? plan : "Enterprise")
-                .status(resolvedStatus)
-                .isActive(!"suspended".equalsIgnoreCase(resolvedStatus))
-                .slug(slug)
-                .coverImageUrl(coverImageUrl)
-                .qrPamphletUrl(qrPamphletUrl)
-                .build();
+            String baseSlug = name.toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+            if (baseSlug.isBlank()) {
+                baseSlug = "hotel";
+            }
+            String slug = baseSlug + "-" + UUID.randomUUID().toString().substring(0, 6);
 
-        Hotel savedHotel = hotelRepository.save(hotel);
+            String resolvedStatus = (status != null && !status.isBlank()) ? status : "active";
 
-        String rawPassword = UUID.randomUUID().toString().substring(0, 8);
-        String adminEmail = (email != null && !email.isBlank())
-                ? email
-                : (name.toLowerCase().replaceAll("[^a-z0-9]+", "") + "@mejwani.com");
-
-        boolean adminCreated = false;
-        if (!adminRepository.existsByEmail(adminEmail)) {
-            Admin hotelAdmin = Admin.builder()
-                    .name(ownerName != null && !ownerName.isBlank() ? ownerName : name)
-                    .email(adminEmail)
-                    .password(passwordEncoder.encode(rawPassword))
-                    .role("HOTEL_ADMIN")
-                    .hotel(savedHotel)
-                    .isActive(true)
+            Hotel hotel = Hotel.builder()
+                    .name(name.trim())
+                    .ownerName(ownerName)
+                    .email(email)
+                    .phone(phone)
+                    .address(address)
+                    .plan((plan != null && !plan.isBlank()) ? plan : "Enterprise")
+                    .status(resolvedStatus)
+                    .isActive(!"suspended".equalsIgnoreCase(resolvedStatus))
+                    .slug(slug)
+                    .coverImageUrl(coverImageUrl)
+                    .qrPamphletUrl(qrPamphletUrl)
                     .build();
-            adminRepository.save(hotelAdmin);
-            adminCreated = true;
+
+            Hotel savedHotel = hotelRepository.save(hotel);
+
+            String rawPassword = UUID.randomUUID().toString().substring(0, 8);
+            String adminEmail = (email != null && !email.isBlank())
+                    ? email.trim()
+                    : (baseSlug.replace("-", "") + "@mejwani.com");
+
+            boolean adminCreated = false;
+            if (!adminRepository.existsByEmail(adminEmail)) {
+                Admin hotelAdmin = Admin.builder()
+                        .name((ownerName != null && !ownerName.isBlank()) ? ownerName.trim() : name.trim())
+                        .email(adminEmail)
+                        .password(passwordEncoder.encode(rawPassword))
+                        .role("HOTEL_ADMIN")
+                        .hotel(savedHotel)
+                        .isActive(true)
+                        .build();
+                adminRepository.save(hotelAdmin);
+                adminCreated = true;
+            }
+
+            Map<String, Object> creds = new HashMap<>();
+            creds.put("username", adminEmail);
+            creds.put("password", adminCreated ? rawPassword : "(existing account)");
+
+            Map<String, Object> data = new HashMap<>();
+            data.put("hotel", serializeHotel(savedHotel));
+            data.put("credentials", creds);
+
+            Map<String, Object> res = new HashMap<>();
+            res.put("success", true);
+            res.put("emailSent", false);
+            res.put("data", data);
+            return ResponseEntity.ok(res);
+        } catch (Exception e) {
+            e.printStackTrace();
+            String msg = e.getCause() != null && e.getCause().getMessage() != null
+                    ? e.getCause().getMessage()
+                    : e.getMessage();
+            return ResponseEntity.status(500).body(Map.of(
+                    "success", false,
+                    "message", "Failed to create hotel: " + msg
+            ));
         }
-
-        Map<String, Object> creds = new HashMap<>();
-        creds.put("username", adminEmail);
-        creds.put("password", adminCreated ? rawPassword : "(existing account)");
-
-        Map<String, Object> data = new HashMap<>();
-        data.put("hotel", serializeHotel(savedHotel));
-        data.put("credentials", creds);
-
-        Map<String, Object> res = new HashMap<>();
-        res.put("success", true);
-        res.put("emailSent", false);
-        res.put("data", data);
-        return ResponseEntity.ok(res);
     }
 
     private String saveFile(MultipartFile file, String prefix) {
@@ -289,7 +309,7 @@ public class SuperAdminController {
 
     @GetMapping("/admins")
     public ResponseEntity<?> getAllAdmins() {
-        List<Map<String, Object>> admins = adminRepository.findAll().stream()
+        List> admins = adminRepository.findAll().stream()
                 .map(this::serializeAdmin).toList();
         return ResponseEntity.ok(Map.of("success", true, "data", admins));
     }
@@ -366,7 +386,7 @@ public class SuperAdminController {
             }
         }
 
-        List<Map<String, Object>> recentHotels = allHotels.stream()
+        List> recentHotels = allHotels.stream()
                 .map(this::serializeHotel).toList();
 
         Map<String, Object> metrics = new HashMap<>();
@@ -412,14 +432,14 @@ public class SuperAdminController {
 
     @GetMapping("/billing")
     public ResponseEntity<?> getBilling() {
-        List<Map<String, Object>> activeHotelsList = hotelRepository.findAll().stream()
+        List> activeHotelsList = hotelRepository.findAll().stream()
                 .filter(h -> !"suspended".equalsIgnoreCase(h.getStatus()))
                 .map(this::serializeHotel)
                 .toList();
 
         double totalBilled = 0;
         double pendingBilled = 0;
-        List<Map<String, Object>> paymentsCopy;
+        List> paymentsCopy;
         synchronized (paymentRecords) {
             paymentsCopy = new ArrayList<>(paymentRecords);
             for (Map<String, Object> p : paymentsCopy) {
