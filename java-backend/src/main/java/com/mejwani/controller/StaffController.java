@@ -1,5 +1,6 @@
 package com.mejwani.controller;
 
+import org.springframework.transaction.annotation.Transactional;
 import com.mejwani.entity.*;
 import com.mejwani.repository.*;
 import com.mejwani.security.JwtUtil;
@@ -56,6 +57,7 @@ public class StaffController {
 
    // POST /api/staff/login — Captain login
     @PostMapping("/login")
+    @Transactional(readOnly = true)
     public ResponseEntity<?> captainLogin(@RequestBody Map<String, Object> body) {
         try {
             String rawEmail = body != null && body.get("email") != null ? body.get("email").toString().trim() : "";

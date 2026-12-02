@@ -31,8 +31,8 @@ public class Admin {
     @Column(nullable = false)
     private String role; // SUPER_ADMIN, HOTEL_ADMIN, CAPTAIN
 
-    @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
-    @ManyToOne(fetch = FetchType.LAZY)
+ @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
+    @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "hotel_id")
     private Hotel hotel;
 
