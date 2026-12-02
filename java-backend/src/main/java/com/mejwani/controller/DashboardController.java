@@ -480,7 +480,53 @@ public class DashboardController {
     }
 
     return ResponseEntity.ok(Map.of("success", true, "data", list));
-}
+} if ("category-wise".equals(type)) {
+        Map<String, double[]> catStats = new LinkedHashMap<>();
+
+        for (Order o : orders) {
+            if (!isValidRevenueOrder(o) || o.getItems() == null) continue;
+            for (OrderItem item : o.getItems()) {
+                String catName = "Menu Items";
+                try {
+                    var getCat = item.getClass().getMethod("getCategory");
+                    Object catObj = getCat.invoke(item);
+                    if (catObj != null) {
+                        var getCatName = catObj.getClass().getMethod("getName");
+                        Object nameVal = getCatName.invoke(catObj);
+                        if (nameVal != null && !nameVal.toString().isBlank()) {
+                            catName = nameVal.toString();
+                        }
+                    }
+                } catch (NoSuchMethodException ignored) {
+                    try {
+                        var getCatStr = item.getClass().getMethod("getCategoryName");
+                        Object nameVal = getCatStr.invoke(item);
+                        if (nameVal != null && !nameVal.toString().isBlank()) {
+                            catName = nameVal.toString();
+                        }
+                    } catch (Exception ignored2) {}
+                } catch (Exception ignored) {}
+
+                int qty = item.getQuantity() != null ? item.getQuantity() : 1;
+                double price = item.getUnitPrice() != null ? item.getUnitPrice().doubleValue() : 0.0;
+                double sub = price * qty;
+
+                catStats.computeIfAbsent(catName, k -> new double[]{0.0, 0.0});
+                catStats.get(catName)[0] += qty;
+                catStats.get(catName)[1] += sub;
+            }
+        }
+
+        List<Row> list = new ArrayList<>();
+        catStats.forEach((catName, vals) -> list.add(
+                new Row()
+                        .putVal("category_name", catName)
+                        .putVal("quantity_sold", (int) Math.round(vals[0]))
+                        .putVal("subtotal", Math.round(vals[1]))
+        ));
+
+        return ResponseEntity.ok(Map.of("success", true, "data", list));
+    }
         if ("daily-sales".equals(type) || "day-end".equals(type)) {
             Map<LocalDate, List<Order>> byDate = orders.stream()
                     .filter(o -> o.getCreatedAt() != null)
