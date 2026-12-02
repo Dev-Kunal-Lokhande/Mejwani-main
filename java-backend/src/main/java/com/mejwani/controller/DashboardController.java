@@ -481,54 +481,43 @@ public class DashboardController {
 
     return ResponseEntity.ok(Map.of("success", true, "data", list));
 }if ("category-wise".equals(type)) {
-            Map<String, double[]> catStats = new LinkedHashMap<>();
+    Map<String, double[]> catStats = new LinkedHashMap<>();
 
-            for (Order o : orders) {
-                if (!isValidRevenueOrder(o) || o.getItems() == null) continue;
-                for (OrderItem item : o.getItems()) {
-                    String catName = "Menu Items";
-                    try {
-                        MenuItem menuItem = item.getMenuItem();
-                        if (menuItem != null && menuItem.getCategory() != null) {
-                            Object catObj = menuItem.getCategory();
-                            String resolvedName = null;
-                            for (String getter : List.of("getName", "getCategoryName", "getTitle")) {
-                                try {
-                                    var m = catObj.getClass().getMethod(getter);
-                                    Object val = m.invoke(catObj);
-                                    if (val != null && !val.toString().isBlank()) {
-                                        resolvedName = val.toString().trim();
-                                        break;
-                                    }
-                                } catch (NoSuchMethodException ignored) {}
-                            }
-                            if (resolvedName != null) {
-                                catName = resolvedName;
-                            }
-                        }
-                    } catch (Exception ignored) {}
-
-                    int qty = item.getQuantity() != null ? item.getQuantity() : 1;
-                    double price = item.getUnitPrice() != null ? item.getUnitPrice().doubleValue() : 0.0;
-                    double sub = price * qty;
-
-                    catStats.computeIfAbsent(catName, k -> new double[]{0.0, 0.0});
-                    catStats.get(catName)[0] += qty;
-                    catStats.get(catName)[1] += sub;
+    for (Order o : orders) {
+        if (!isValidRevenueOrder(o) || o.getItems() == null) continue;
+        for (OrderItem item : o.getItems()) {
+            String catName = "Menu Items";
+            try {
+                MenuItem menuItem = item.getMenuItem();
+                if (menuItem != null && menuItem.getCategory() != null) {
+                    String name = menuItem.getCategory().getName();
+                    if (name != null && !name.isBlank()) {
+                        catName = name.trim();
+                    }
                 }
-            }
+            } catch (Exception ignored) {}
 
-            List<Row> list = new ArrayList<>();
-            catStats.forEach((catName, vals) -> list.add(
-                    new Row()
-                            .putVal("category_name", catName)
-                            .putVal("quantity_sold", (int) Math.round(vals[0]))
-                            .putVal("subtotal", Math.round(vals[1]))
-            ));
+            int qty = item.getQuantity() != null ? item.getQuantity() : 1;
+            double price = item.getUnitPrice() != null ? item.getUnitPrice().doubleValue() : 0.0;
+            double sub = price * qty;
 
-            return ResponseEntity.ok(Map.of("success", true, "data", list));
+            catStats.computeIfAbsent(catName, k -> new double[]{0.0, 0.0});
+            catStats.get(catName)[0] += qty;
+            catStats.get(catName)[1] += sub;
         }
-        if ("daily-sales".equals(type) || "day-end".equals(type)) {
+    }
+
+    List<Row> list = new ArrayList<>();
+    catStats.forEach((catName, vals) -> list.add(
+            new Row()
+                    .putVal("category_name", catName)
+                    .putVal("quantity_sold", (int) Math.round(vals[0]))
+                    .putVal("subtotal", Math.round(vals[1]))
+    ));
+
+    return ResponseEntity.ok(Map.of("success", true, "data", list));
+}
+       if ("daily-sales".equals(type) || "day-end".equals(type)) {
             Map<LocalDate, List<Order>> byDate = orders.stream()
                     .filter(o -> o.getCreatedAt() != null)
                     .collect(Collectors.groupingBy(o -> o.getCreatedAt().toLocalDate(), TreeMap::new, Collectors.toList()));
