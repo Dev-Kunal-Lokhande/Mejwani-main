@@ -137,7 +137,7 @@ public class SuperAdminController {
         m.put("hotel_name", hotelName);
         return m;
     }
-    
+
     @GetMapping("/hotels")
     public ResponseEntity<?> getAllHotels() {
         List<Map<String, Object>> hotels = hotelRepository.findAll().stream()
@@ -318,11 +318,12 @@ public class SuperAdminController {
         return ResponseEntity.ok(Map.of("success", true, "message", "Hotel deleted"));
     }
 
-   @GetMapping("/admins")
+  @GetMapping("/admins")
     @Transactional(readOnly = true)
     public ResponseEntity<?> getAllAdmins() {
         try {
             var admins = adminRepository.findAll().stream()
+                    .filter(a -> a.getRole() != null && !"CAPTAIN".equalsIgnoreCase(a.getRole()))
                     .map(this::serializeAdmin)
                     .toList();
             return ResponseEntity.ok(Map.of("success", true, "data", admins));
