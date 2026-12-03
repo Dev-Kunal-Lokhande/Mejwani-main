@@ -12,6 +12,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -139,6 +140,22 @@ public class SocketIOProxyFilter extends OncePerRequestFilter {
             log.debug("Socket.IO polling read timeout for {}: {}", request.getRequestURI(), ex.getMessage());
             if (!response.isCommitted()) {
                 response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+            }
+        } catch (EOFException ex) {
+            log.debug("Socket.IO stream EOF for {}: {}", request.getRequestURI(), ex.getMessage());
+        } catch (IOException ex) {
+            String msg = ex.getMessage() != null ? ex.getMessage().toLowerCase() : "";
+            if (response.isCommitted()
+                    || msg.contains("premature eof")
+                    || msg.contains("broken pipe")
+                    || msg.contains("connection reset")
+                    || msg.contains("closed")) {
+                log.debug("Socket.IO proxy stream closed early for {}: {}", request.getRequestURI(), ex.getMessage());
+            } else {
+                log.warn("Socket.IO proxy I/O error for {}: {}", request.getRequestURI(), ex.getMessage());
+                if (!response.isCommitted()) {
+                    response.setStatus(HttpServletResponse.SC_BAD_GATEWAY);
+                }
             }
         } finally {
             if (conn != null) {
