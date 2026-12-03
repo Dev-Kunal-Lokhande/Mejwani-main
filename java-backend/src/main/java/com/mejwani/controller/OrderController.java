@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/orders")
@@ -47,7 +48,7 @@ public class OrderController {
         m.put("grand_total", order.getTotalAmount());
         m.put("created_at", order.getCreatedAt());
         m.put("createdAt", order.getCreatedAt());
-        m.put("updated_at", order.getCreatedAt());
+        m.put("updated_at", order.getUpdatedAt() != null ? order.getUpdatedAt() : order.getCreatedAt());
         m.put("kot_printed_at", order.getKotPrintedAt());
         m.put("hotel_id", order.getHotel() != null ? order.getHotel().getId() : null);
         m.put("table_id", order.getTable() != null ? order.getTable().getId() : null);
@@ -96,12 +97,8 @@ public class OrderController {
     @Transactional(readOnly = true)
     @GetMapping("/active")
     public ResponseEntity<?> getActiveOrders(@RequestParam Long hotelId) {
-        var active = orderRepository.findByHotelIdOrderByCreatedAtDesc(hotelId)
+        var active = orderRepository.findActiveOrders(hotelId)
                 .stream()
-                .filter(o -> o.getStatus() == null || 
-                            (!o.getStatus().equalsIgnoreCase("COMPLETED") && 
-                             !o.getStatus().equalsIgnoreCase("CANCELLED") &&
-                             !o.getStatus().equalsIgnoreCase("PAID")))
                 .map(this::serializeOrder)
                 .toList();
         return ResponseEntity.ok(active);
@@ -110,21 +107,40 @@ public class OrderController {
     @Transactional(readOnly = true)
     @GetMapping("/today/sales")
     public ResponseEntity<?> getTodayOrderSales(@RequestParam(required = false) Long hotelId) {
-        if (hotelId == null) return ResponseEntity.ok(List.of());
+        if (hotelId == null) {
+            return ResponseEntity.ok(Map.of("success", true, "totalSales", BigDecimal.ZERO, "orderCount", 0));
+        }
         LocalDateTime start = LocalDate.now().atStartOfDay();
         LocalDateTime end = start.plusDays(1);
         List<Order> orders = orderRepository.findByHotelIdAndDateRange(hotelId, start, end);
-        return ResponseEntity.ok(orders.stream().map(this::serializeOrder).toList());
+
+        BigDecimal totalSales = BigDecimal.ZERO;
+        long paidCount = 0;
+        for (Order o : orders) {
+            String st = o.getStatus() != null ? o.getStatus().toUpperCase() : "";
+            if ("COMPLETED".equals(st) || "PAID".equals(st)) {
+                if (o.getTotalAmount() != null) {
+                    totalSales = totalSales.add(o.getTotalAmount());
+                }
+                paidCount++;
+            }
+        }
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "totalSales", totalSales,
+                "orderCount", paidCount
+        ));
     }
 
     @Transactional(readOnly = true)
     @GetMapping("/{id}")
     public ResponseEntity<?> getOrder(@PathVariable Long id) {
-        return orderRepository.findById(id)
+        return orderRepository.findByIdWithDetails(id)
                 .map(o -> ResponseEntity.ok(serializeOrder(o)))
                 .orElse(ResponseEntity.notFound().build());
     }
-@Transactional
+
+    @Transactional
     @PostMapping
     public ResponseEntity<?> createOrder(@RequestParam(required = false) Long hotelId,
                                          @RequestBody Map<String, Object> body) {
@@ -180,34 +196,32 @@ public class OrderController {
 
         try {
             messagingTemplate.convertAndSend("/topic/hotel/" + resolvedHotelId + "/orders", Map.of(
-                "type", "NEW_ORDER", "orderId", saved.getId()
+                    "type", "NEW_ORDER", "orderId", saved.getId()
             ));
         } catch (Exception ignored) {}
 
         Map<String, Object> serialized = serializeOrder(saved);
         return ResponseEntity.ok(Map.of(
-            "success", true,
-            "order", serialized,
-            "data", serialized
+                "success", true,
+                "order", serialized,
+                "data", serialized
         ));
     }
-@Transactional
+
+    @Transactional
     @PutMapping("/{id}/append-items")
     public ResponseEntity<?> appendItems(@PathVariable Long id,
                                          @RequestParam(required = false) Long hotelId,
                                          @RequestBody Map<String, Object> body) {
-        return orderRepository.findById(id).map(order -> {
+        return orderRepository.findByIdWithDetails(id).map(order -> {
             List<OrderItem> deltaItems = buildOrderItems(order, body.get("items"));
 
             if (order.getItems() == null) {
                 order.setItems(new ArrayList<>());
             }
 
-            BigDecimal addedTotal = BigDecimal.ZERO;
-
             for (OrderItem delta : deltaItems) {
                 int deltaQty = delta.getQuantity() != null ? delta.getQuantity() : 0;
-                addedTotal = addedTotal.add(delta.getUnitPrice().multiply(BigDecimal.valueOf(deltaQty)));
 
                 Optional<OrderItem> existingOpt = order.getItems().stream()
                         .filter(existing -> existing.getMenuItem() != null && delta.getMenuItem() != null
@@ -239,7 +253,7 @@ public class OrderController {
             if (hid != null) {
                 try {
                     messagingTemplate.convertAndSend("/topic/hotel/" + hid + "/orders", Map.of(
-                        "type", "ORDER_UPDATED", "orderId", saved.getId()
+                            "type", "ORDER_UPDATED", "orderId", saved.getId()
                     ));
                 } catch (Exception ignored) {}
             }
@@ -270,7 +284,7 @@ public class OrderController {
     public ResponseEntity<?> directBill(@RequestParam(required = false) Long hotelId,
                                         @RequestBody Map<String, Object> body) {
         Long hid = hotelId != null ? hotelId
-                 : body.containsKey("hotelId") ? Long.valueOf(body.get("hotelId").toString()) : null;
+                : body.containsKey("hotelId") ? Long.valueOf(body.get("hotelId").toString()) : null;
         if (hid == null) return ResponseEntity.badRequest().body(Map.of("error", "hotelId required"));
 
         Hotel hotel = hotelRepository.findById(hid)
@@ -307,15 +321,15 @@ public class OrderController {
 
         try {
             messagingTemplate.convertAndSend("/topic/hotel/" + hid + "/orders", Map.of(
-                "type", "NEW_ORDER", "orderId", savedOrder.getId()
+                    "type", "NEW_ORDER", "orderId", savedOrder.getId()
             ));
         } catch (Exception ignored) {}
 
         if (isKotOnly) {
             return ResponseEntity.ok(Map.of(
-                "success", true,
-                "order", serializeOrder(savedOrder),
-                "data", serializeOrder(savedOrder)
+                    "success", true,
+                    "order", serializeOrder(savedOrder),
+                    "data", serializeOrder(savedOrder)
             ));
         }
 
@@ -346,7 +360,7 @@ public class OrderController {
     public ResponseEntity<?> payOrder(@PathVariable Long id,
                                       @RequestParam(required = false) Long hotelId,
                                       @RequestBody(required = false) Map<String, Object> body) {
-        return orderRepository.findById(id).map(order -> {
+        return orderRepository.findByIdWithDetails(id).map(order -> {
             order.setStatus("COMPLETED");
             if (body != null && body.containsKey("paymentMode")) {
                 order.setPaymentMode(body.get("paymentMode").toString());
@@ -360,11 +374,12 @@ public class OrderController {
             return ResponseEntity.ok(Map.of("success", true, "data", serializeOrder(saved)));
         }).orElse(ResponseEntity.notFound().build());
     }
-@Transactional
+
+    @Transactional
     @PutMapping("/{id}/status")
     public ResponseEntity<?> updateOrderStatus(@PathVariable Long id,
                                                @RequestBody Map<String, String> body) {
-        return orderRepository.findById(id).map(order -> {
+        return orderRepository.findByIdWithDetails(id).map(order -> {
             String newStatus = body.get("status");
             order.setStatus(newStatus);
             Order saved = orderRepository.save(order);
@@ -393,7 +408,7 @@ public class OrderController {
     @Transactional
     @DeleteMapping("/{id}")
     public ResponseEntity<?> cancelOrder(@PathVariable Long id) {
-        return orderRepository.findById(id).map(order -> {
+        return orderRepository.findByIdWithDetails(id).map(order -> {
             order.setStatus("CANCELLED");
             if (order.getTable() != null) {
                 RestaurantTable table = order.getTable();
@@ -419,7 +434,8 @@ public class OrderController {
         }
         return ResponseEntity.ok(Map.of("success", true, "message", "Bill requested"));
     }
-@Transactional
+
+    @Transactional
     @PostMapping("/transfer")
     public ResponseEntity<?> transferOrder(@RequestParam(required = false) Long hotelId,
                                            @RequestBody Map<String, Object> body) {
@@ -443,14 +459,14 @@ public class OrderController {
 
         if (rawOrderId != null && !rawOrderId.toString().isBlank()) {
             Long orderId = Long.valueOf(rawOrderId.toString());
-            targetOrder = orderRepository.findById(orderId).orElse(null);
+            targetOrder = orderRepository.findByIdWithDetails(orderId).orElse(null);
         } else if (rawFromTableId != null && !rawFromTableId.toString().isBlank()) {
             Long fromTableId = Long.valueOf(rawFromTableId.toString());
             targetOrder = orderRepository.findByTableId(fromTableId).stream()
                     .filter(o -> o.getStatus() == null ||
                             (!o.getStatus().equalsIgnoreCase("COMPLETED") &&
-                             !o.getStatus().equalsIgnoreCase("CANCELLED") &&
-                             !o.getStatus().equalsIgnoreCase("PAID")))
+                                    !o.getStatus().equalsIgnoreCase("CANCELLED") &&
+                                    !o.getStatus().equalsIgnoreCase("PAID")))
                     .findFirst()
                     .orElse(null);
         }
@@ -464,14 +480,12 @@ public class OrderController {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Destination table not found"));
         }
 
-        // जुना टेबल रिकामा (available) करा
         RestaurantTable oldTable = targetOrder.getTable();
         if (oldTable != null && !oldTable.getId().equals(newTable.getId())) {
             oldTable.setStatus("available");
             tableRepository.save(oldTable);
         }
 
-        // नवीन टेबल ऑक्युपाय करा
         newTable.setStatus("occupied");
         tableRepository.save(newTable);
 
@@ -493,12 +507,8 @@ public class OrderController {
             return ResponseEntity.ok(Map.of("success", true, "data", List.of()));
         }
         try {
-            var data = orderRepository.findByHotelIdOrderByCreatedAtDesc(hotelId)
+            var data = orderRepository.findActiveOrders(hotelId)
                     .stream()
-                    .filter(o -> o.getStatus() == null || 
-                                (!o.getStatus().equalsIgnoreCase("COMPLETED") && 
-                                 !o.getStatus().equalsIgnoreCase("CANCELLED") &&
-                                 !o.getStatus().equalsIgnoreCase("PAID")))
                     .map(this::serializeOrder)
                     .toList();
             return ResponseEntity.ok(Map.of("success", true, "data", data));
@@ -514,6 +524,24 @@ public class OrderController {
         List<OrderItem> items = new ArrayList<>();
         if (!(rawItems instanceof List<?> list)) return items;
 
+        Set<Long> menuItemIds = new HashSet<>();
+        for (Object obj : list) {
+            if (!(obj instanceof Map<?, ?> rawMap)) continue;
+            Object menuIdRaw = rawMap.get("menu_item_id") != null ? rawMap.get("menu_item_id")
+                    : rawMap.get("menuItemId") != null ? rawMap.get("menuItemId")
+                    : rawMap.get("id");
+            if (menuIdRaw != null) {
+                try {
+                    menuItemIds.add(Long.valueOf(menuIdRaw.toString()));
+                } catch (Exception ignored) {}
+            }
+        }
+
+        Map<Long, MenuItem> menuItemMap = menuItemIds.isEmpty()
+                ? Collections.emptyMap()
+                : menuItemRepository.findAllById(menuItemIds).stream()
+                        .collect(Collectors.toMap(MenuItem::getId, mi -> mi, (a, b) -> a));
+
         for (Object obj : list) {
             if (!(obj instanceof Map<?, ?> rawMap)) continue;
             Map<String, Object> itemData = (Map<String, Object>) rawMap;
@@ -522,36 +550,37 @@ public class OrderController {
             oi.setOrder(order);
 
             Object qtyRaw = itemData.get("quantity") != null ? itemData.get("quantity")
-                          : itemData.get("qty") != null ? itemData.get("qty") : 1;
+                    : itemData.get("qty") != null ? itemData.get("qty") : 1;
             oi.setQuantity(Integer.valueOf(qtyRaw.toString()));
             oi.setPrintedQuantity(0);
 
             Object menuIdRaw = itemData.get("menu_item_id") != null ? itemData.get("menu_item_id")
-                             : itemData.get("menuItemId") != null ? itemData.get("menuItemId")
-                             : itemData.get("id");
+                    : itemData.get("menuItemId") != null ? itemData.get("menuItemId")
+                    : itemData.get("id");
 
             if (menuIdRaw != null) {
                 try {
                     Long menuItemId = Long.valueOf(menuIdRaw.toString());
-                    menuItemRepository.findById(menuItemId).ifPresent(mi -> {
+                    MenuItem mi = menuItemMap.get(menuItemId);
+                    if (mi != null) {
                         oi.setMenuItem(mi);
                         oi.setItemName(mi.getName());
                         oi.setUnitPrice(mi.getPrice());
-                    });
+                    }
                 } catch (Exception ignored) {}
             }
 
             if (oi.getItemName() == null) {
                 Object nameRaw = itemData.get("name") != null ? itemData.get("name")
-                               : itemData.get("item_name") != null ? itemData.get("item_name")
-                               : itemData.get("itemName");
+                        : itemData.get("item_name") != null ? itemData.get("item_name")
+                        : itemData.get("itemName");
                 oi.setItemName(nameRaw != null ? nameRaw.toString() : "Item");
             }
 
             if (oi.getUnitPrice() == null) {
                 Object priceRaw = itemData.get("price") != null ? itemData.get("price")
-                                : itemData.get("unit_price") != null ? itemData.get("unit_price")
-                                : itemData.get("unitPrice");
+                        : itemData.get("unit_price") != null ? itemData.get("unit_price")
+                        : itemData.get("unitPrice");
                 oi.setUnitPrice(priceRaw != null ? new BigDecimal(priceRaw.toString()) : BigDecimal.ZERO);
             }
             items.add(oi);
