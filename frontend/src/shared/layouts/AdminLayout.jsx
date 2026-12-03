@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { useNotifications } from '../context/NotificationContext';
 import {
@@ -47,9 +47,11 @@ export default function AdminLayout({ children }) {
   const notifCtx = useNotifications();
   const notifications = notifCtx?.notifications || [];
   const unreadCount = notifCtx?.unreadCount || 0;
+  const addNotification = notifCtx?.addNotification;
 
   const [bellOpen, setBellOpen] = useState(false);
   const bellRef = useRef(null);
+  const joinedRoomRef = useRef('');
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -98,7 +100,10 @@ export default function AdminLayout({ children }) {
 
   useEffect(() => {
     const onConnect = () => setSocketConnected(true);
-    const onDisconnect = () => setSocketConnected(false);
+    const onDisconnect = () => {
+      joinedRoomRef.current = '';
+      setSocketConnected(false);
+    };
 
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
@@ -159,7 +164,19 @@ export default function AdminLayout({ children }) {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const adminUser = JSON.parse(localStorage.getItem('mejwani_admin_user') || '{}');
+  const adminUser = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem('mejwani_admin_user') || '{}');
+    } catch {
+      return {};
+    }
+  }, []);
+
+  const hotelId = useMemo(() => {
+    const raw = adminUser?.hotel_id || localStorage.getItem('mejwani_hotel_id') || '';
+    return raw && String(raw) !== '0' ? String(raw) : '';
+  }, [adminUser?.hotel_id]);
+
   const filteredNavItems = navItems;
 
   useEffect(() => {
@@ -173,18 +190,26 @@ export default function AdminLayout({ children }) {
   }, []);
 
   // =========================================
-  // GLOBAL SOCKET LISTENER
+  // GLOBAL SOCKET ROOM JOIN (DEDUPED)
   // =========================================
   useEffect(() => {
+    if (!hotelId) return;
+    const roomName = `${hotelId}:admin`;
+
     const joinRoom = () => {
-      const storedHotelId = adminUser?.hotel_id || localStorage.getItem('mejwani_hotel_id');
-      if (storedHotelId && storedHotelId !== '0') {
-        console.log(`[SOCKET] AdminLayout emitting join-hotel-room: ${storedHotelId}:admin`);
-        socket.emit('join-hotel-room', `${storedHotelId}:admin`);
-      }
+      if (!socket.connected) return;
+      if (joinedRoomRef.current === roomName) return;
+      joinedRoomRef.current = roomName;
+      console.log(`[SOCKET] AdminLayout emitting join-hotel-room: ${roomName}`);
+      socket.emit('join-hotel-room', roomName);
+    };
+
+    const resetJoinedRoom = () => {
+      joinedRoomRef.current = '';
     };
 
     socket.on('connect', joinRoom);
+    socket.on('disconnect', resetJoinedRoom);
 
     if (socket.connected) {
       joinRoom();
@@ -192,29 +217,29 @@ export default function AdminLayout({ children }) {
 
     return () => {
       socket.off('connect', joinRoom);
+      socket.off('disconnect', resetJoinedRoom);
     };
-  }, [adminUser?.hotel_id]);
+  }, [hotelId]);
 
   useEffect(() => {
-    if (adminUser && adminUser.hotel_id) {
-      const fetchSettings = async () => {
-        try {
-          const token = localStorage.getItem('mejwani_admin_jwt');
-          if (!token) return;
-          const resp = await fetch(`${API_BASE}/admin/system-settings`, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
-          const data = await resp.json();
-          if (resp.ok && data.success && data.data) {
-            cacheSystemSettings(data.data);
-          }
-        } catch (e) {
-          console.warn('Failed to load system settings in AdminLayout', e);
+    if (!hotelId) return;
+    const fetchSettings = async () => {
+      try {
+        const token = localStorage.getItem('mejwani_admin_jwt');
+        if (!token) return;
+        const resp = await fetch(`${API_BASE}/admin/system-settings`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        const data = await resp.json();
+        if (resp.ok && data.success && data.data) {
+          cacheSystemSettings(data.data);
         }
-      };
-      fetchSettings();
-    }
-  }, [adminUser?.hotel_id]);
+      } catch (e) {
+        console.warn('Failed to load system settings in AdminLayout', e);
+      }
+    };
+    fetchSettings();
+  }, [hotelId]);
 
   useEffect(() => {
     const unsubscribe = subscribeRealtimeAlerts(socket);
@@ -240,8 +265,8 @@ export default function AdminLayout({ children }) {
         })
       );
 
-      if (typeof notifCtx?.addNotification === 'function') {
-        notifCtx.addNotification({
+      if (typeof addNotification === 'function') {
+        addNotification({
           title: `Final Bill Request · ${tableName}`,
           message: `Requested by ${captainName}`,
           targetRoute: '/admin/orders',
@@ -263,7 +288,7 @@ export default function AdminLayout({ children }) {
       socket.off('request-final-bill', handleFinalBillEvent);
       socket.off('captain-bill-request', handleFinalBillEvent);
     };
-  }, [notifCtx]);
+  }, [addNotification]);
 
   // =========================================
   // LOGOUT
