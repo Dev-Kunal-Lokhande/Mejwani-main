@@ -215,6 +215,11 @@ export default function OrdersPage() {
   const recentlySettledOrderIdsRef = useRef(new Set());
   const recentlySettledTableIdsRef = useRef(new Set());
   const authBlockedRef = useRef(false);
+  const inFlightRef = useRef({
+    operational: false,
+    tables: false
+  });
+  const backoffUntilRef = useRef(0);
 
   const [upiPaymentState, setUpiPaymentState] = useState('IDLE'); // 'IDLE' | 'WAITING' | 'SUCCESS'
   const [selectedUpiApp, setSelectedUpiApp] = useState('GPAY');
@@ -723,6 +728,7 @@ export default function OrdersPage() {
         setTables(fetchedTables);
       }
     } catch (err) {
+      backoffUntilRef.current = Date.now() + 8000;
       console.error('[Orders] Fetch tables issue:', err);
     }
   }, [handleAuthStatus]);
@@ -753,6 +759,7 @@ export default function OrdersPage() {
         setOrders(normalizedList);
       }
     } catch (err) {
+      backoffUntilRef.current = Date.now() + 8000;
       console.error('[Orders] Fetch orders issue:', err);
     }
   }, [handleAuthStatus]);
@@ -766,6 +773,7 @@ export default function OrdersPage() {
       const res = await authorizedFetch(`${API_BASE}/orders/today/sales${hotelParam}${hotelParam ? '&' : '?'}t=${Date.now()}`);
       handleAuthStatus(res.status);
     } catch (err) {
+      backoffUntilRef.current = Date.now() + 8000;
       console.error('[Orders] Fetch sales issue:', err);
     }
   }, [handleAuthStatus]);
@@ -781,6 +789,7 @@ export default function OrdersPage() {
       );
       handleAuthStatus(res.status);
     } catch (err) {
+      backoffUntilRef.current = Date.now() + 8000;
       console.error('[Orders] Fetch parcels issue:', err);
     }
   }, [handleAuthStatus]);
@@ -801,6 +810,7 @@ export default function OrdersPage() {
         setCaptainRequests(data.data || []);
       }
     } catch (err) {
+      backoffUntilRef.current = Date.now() + 8000;
       console.error('[Orders] Fetch captain requests issue:', err);
     }
   }, [handleAuthStatus]);
@@ -810,6 +820,13 @@ export default function OrdersPage() {
       setLoading(false);
       return;
     }
+    if (Date.now() < backoffUntilRef.current) {
+      setLoading(false);
+      return;
+    }
+    if (inFlightRef.current.operational) return;
+
+    inFlightRef.current.operational = true;
     try {
       await Promise.all([
         fetchTables(),
@@ -818,23 +835,39 @@ export default function OrdersPage() {
         fetchParcels(),
         fetchCaptainRequests()
       ]);
+      backoffUntilRef.current = 0;
     } catch (err) {
+      backoffUntilRef.current = Date.now() + 8000;
       console.error('[Orders] Real-time sync issue:', err);
     } finally {
+      inFlightRef.current.operational = false;
       setLoading(false);
     }
   }, [fetchTables, fetchOrders, fetchSales, fetchParcels, fetchCaptainRequests]);
 
   const syncTableState = useCallback(async () => {
     if (authBlockedRef.current) return;
+    if (Date.now() < backoffUntilRef.current) return;
+    if (inFlightRef.current.tables || inFlightRef.current.operational) return;
+
+    inFlightRef.current.tables = true;
     try {
       await Promise.all([fetchTables(), fetchOrders()]);
+      backoffUntilRef.current = 0;
     } catch (err) {
+      backoffUntilRef.current = Date.now() + 8000;
       console.error('[Orders] Real-time table status sync issue:', err);
+    } finally {
+      inFlightRef.current.tables = false;
     }
   }, [fetchTables, fetchOrders]);
 
   const [checkoutOrder, setCheckoutOrder] = useState(null);
+  const checkoutOrderRef = useRef(checkoutOrder);
+  useEffect(() => {
+    checkoutOrderRef.current = checkoutOrder;
+  }, [checkoutOrder]);
+
   const [eBillModalData, setEBillModalData] = useState(null);
   const [menuViewMode, setMenuViewMode] = useState('table');
 
@@ -1459,10 +1492,10 @@ export default function OrdersPage() {
     window.addEventListener('mejwani-settings-updated', handleSettingsUpdated);
 
     const timer = setInterval(() => {
-      if (!authBlockedRef.current) {
+      if (!authBlockedRef.current && Date.now() >= backoffUntilRef.current) {
         syncTableState();
       }
-    }, 10000);
+    }, 15000);
 
     const debounceTimers = {
       sync: null,
@@ -1470,9 +1503,9 @@ export default function OrdersPage() {
     };
 
     const triggerDebounced = (key, fn) => {
-      if (authBlockedRef.current) return;
+      if (authBlockedRef.current || Date.now() < backoffUntilRef.current) return;
       if (debounceTimers[key]) clearTimeout(debounceTimers[key]);
-      debounceTimers[key] = setTimeout(fn, 50);
+      debounceTimers[key] = setTimeout(fn, 250);
     };
 
     const handleNewOrder = () => {
@@ -1498,9 +1531,10 @@ export default function OrdersPage() {
     };
 
     const handleDemoUpiSocketSuccess = (payload = {}) => {
-      const targetId = payload.orderId ?? payload.order_id ?? checkoutOrder?.id;
-      if (targetId && checkoutOrder && String(targetId) === String(checkoutOrder.id)) {
-        handleDemoUpiPaymentSuccess(checkoutOrder.id);
+      const currentOrder = checkoutOrderRef.current;
+      const targetId = payload.orderId ?? payload.order_id ?? currentOrder?.id;
+      if (targetId && currentOrder && String(targetId) === String(currentOrder.id)) {
+        handleDemoUpiPaymentSuccess(currentOrder.id);
       }
     };
 
@@ -1691,7 +1725,6 @@ export default function OrdersPage() {
     clearAckTimeout,
     onPrintJobAcknowledgedLocal,
     focusAndBlinkTableForBilling,
-    checkoutOrder,
     handleDemoUpiPaymentSuccess
   ]);
 
