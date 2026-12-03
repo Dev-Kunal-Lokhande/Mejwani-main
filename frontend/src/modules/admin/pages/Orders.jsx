@@ -221,7 +221,7 @@ export default function OrdersPage() {
   });
   const backoffUntilRef = useRef(0);
 
-  const [upiPaymentState, setUpiPaymentState] = useState('IDLE'); // 'IDLE' | 'WAITING' | 'SUCCESS'
+  const [upiPaymentState, setUpiPaymentState] = useState('IDLE');
   const [selectedUpiApp, setSelectedUpiApp] = useState('GPAY');
   const upiSettleTimerRef = useRef(null);
 
@@ -1019,6 +1019,7 @@ export default function OrdersPage() {
         );
 
         toast.success('Bill updated successfully.', {
+          id: `bill-updated-${orderId}`,
           style: { borderRadius: '10px', background: '#333', color: '#fff' }
         });
 
@@ -1198,11 +1199,13 @@ export default function OrdersPage() {
         }))
       };
 
-      const printRes = await fetch(`${API_BASE}/orders/print-kot?hotelId=${hotelId}`, {
+      const printRes = await authorizedFetch(`${API_BASE}/orders/print-kot?hotelId=${hotelId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(kotData)
       });
+
+      if (handleAuthStatus(printRes.status)) return;
 
       const printData = await safeParseJson(printRes);
       if (!printRes.ok || !printData.success) {
@@ -1246,6 +1249,7 @@ export default function OrdersPage() {
     } catch (err) {
       console.error('[Manual-KOT] Failed to print KOT manually:', err);
       toast.error(`KOT printing failed: ${err.message}`, {
+        id: `kot-manual-err-${order.id}`,
         style: { borderRadius: '10px', background: '#e11d48', color: '#fff' }
       });
     }
@@ -1313,6 +1317,7 @@ export default function OrdersPage() {
         setMenuTypeFilter('All');
 
         toast.success(`Bill created for ${selectedTable.table_name}.`, {
+          id: `bill-created-${selectedTable.id}-${orderRecord.id}`,
           style: { borderRadius: '10px', background: '#333', color: '#fff' }
         });
 
@@ -1390,7 +1395,7 @@ export default function OrdersPage() {
             socket.emit('table-released', { hotelId, tableId: targetTableId });
             socket.emit('table-updated', { hotelId, tableId: targetTableId, status: 'available' });
           }
-          toast.success('Table settled and marked AVAILABLE.');
+          toast.success('Table settled and marked AVAILABLE.', { id: `settled-tbl-${orderId}` });
           await Promise.all([fetchOrders(), fetchTables()]);
           fetchSales();
           return true;
@@ -1413,7 +1418,7 @@ export default function OrdersPage() {
             socket.emit('table-released', { hotelId, tableId: targetTableId, orderId });
             socket.emit('table-updated', { hotelId, tableId: targetTableId, status: 'available' });
           }
-          toast.success('Bill settled and table is now AVAILABLE.');
+          toast.success('Bill settled and table is now AVAILABLE.', { id: `settled-ord-${orderId}` });
           await Promise.all([fetchOrders(), fetchTables()]);
           fetchSales();
           return true;
@@ -1448,6 +1453,7 @@ export default function OrdersPage() {
       if (!orderId || upiPaymentState === 'SUCCESS') return;
       setUpiPaymentState('SUCCESS');
       toast.success('Payment successful', {
+        id: `upi-paid-${orderId}`,
         style: { borderRadius: '10px', background: '#16a34a', color: '#fff' }
       });
 
@@ -1764,7 +1770,7 @@ export default function OrdersPage() {
           }))
         };
 
-        const printRes = await fetch(`${API_BASE}/orders/print-kot?hotelId=${hotelId}`, {
+        const printRes = await authorizedFetch(`${API_BASE}/orders/print-kot?hotelId=${hotelId}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(kotData)
@@ -1929,7 +1935,7 @@ export default function OrdersPage() {
       await handleCompletePayment(order.id, false);
     }
 
-    toast.success('Payment settled and E-Bill generated.');
+    toast.success('Payment settled and E-Bill generated.', { id: `ebill-gen-${order.id}` });
   };
 
   const handleCancelBill = async (orderId) => {
@@ -1948,6 +1954,7 @@ export default function OrdersPage() {
 
       if (res.ok && (data.success || data.message === 'Order cancelled')) {
         toast.success('Order cancelled successfully.', {
+          id: `order-cancelled-${orderId}`,
           style: { borderRadius: '10px', background: '#333', color: '#fff' }
         });
         setSelectedTable(null);
@@ -2071,7 +2078,7 @@ export default function OrdersPage() {
       const hotelId = adminUser.hotel_id || adminUser.hotelId || localStorage.getItem('mejwani_hotel_id') || '';
       const tableName = billData.tableNumber ? billData.tableNumber.split(' (')[0] : 'Table';
 
-      const response = await fetch(`${API_BASE}/bills/print?hotelId=${hotelId}`, {
+      const response = await authorizedFetch(`${API_BASE}/bills/print?hotelId=${hotelId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(billData)
@@ -2177,7 +2184,7 @@ export default function OrdersPage() {
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Failed to reject request on backend.');
       }
-      toast.success('Request rejected');
+      toast.success('Request rejected', { id: `reject-req-${table.id}` });
     } catch (err) {
       console.error('Failed to reject captain request:', err);
       toast.error(`Error: ${err.message}`);
