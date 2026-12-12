@@ -18,6 +18,8 @@ const SOCKET_URL = rawSocketUrl
 const getAuthToken = () => {
   if (typeof localStorage === 'undefined') return '';
   return (
+    localStorage.getItem('mejwani_admin_jwt') ||
+    localStorage.getItem('mejwani_admin_token') ||
     localStorage.getItem('mejwani_token') ||
     localStorage.getItem('token') ||
     localStorage.getItem('accessToken') ||
@@ -25,36 +27,116 @@ const getAuthToken = () => {
   );
 };
 
-const token = getAuthToken();
-const shouldConnectSocket = Boolean(SOCKET_URL);
+const hasSocketTarget = Boolean(SOCKET_URL);
+const initialToken = getAuthToken();
 
-const socket = io(SOCKET_URL, {
+const socket = io(SOCKET_URL || 'http://localhost:9001', {
   transports: ['polling'],
   upgrade: false,
-  autoConnect: shouldConnectSocket,
-  reconnection: shouldConnectSocket,
-  reconnectionAttempts: shouldConnectSocket ? Infinity : 0,
+  autoConnect: false,
+  reconnection: hasSocketTarget,
+  reconnectionAttempts: hasSocketTarget ? Infinity : 0,
   reconnectionDelay: 3000,
-  auth: token ? { token } : undefined,
+  auth: initialToken ? { token: initialToken } : undefined,
 });
 
-// Cache the last joined room parameters
 let lastJoinedRoomParam = null;
+let joinedOnCurrentConnect = false;
+let manualDisconnect = false;
 
 const originalEmit = socket.emit;
+
+const emitJoinRoomInternal = (roomParam) => {
+  if (!roomParam || !hasSocketTarget) return;
+  lastJoinedRoomParam = roomParam;
+
+  if (!socket.connected) {
+    return;
+  }
+
+  if (joinedOnCurrentConnect === roomParam) {
+    return;
+  }
+
+  joinedOnCurrentConnect = roomParam;
+  console.log('[SOCKET] Joined room');
+  console.log('[SOCKET] Room name:', roomParam);
+  originalEmit.call(socket, 'join-hotel-room', roomParam);
+};
+
 socket.emit = function (event, ...args) {
   if (event === 'join-hotel-room') {
-    lastJoinedRoomParam = args[0];
-    if (!shouldConnectSocket) {
+    const roomParam = args[0];
+    lastJoinedRoomParam = roomParam;
+
+    if (!hasSocketTarget || manualDisconnect) {
       return this;
     }
-    console.log('[SOCKET] Joined room');
-    console.log('[SOCKET] Room name:', args[0]);
+
+    const latestToken = getAuthToken();
+    if (!latestToken) {
+      return this;
+    }
+
+    if (!socket.connected) {
+      socket.auth = { token: latestToken };
+      socket.connect();
+      return this;
+    }
+
+    emitJoinRoomInternal(roomParam);
+    return this;
   }
+
   return originalEmit.apply(this, [event, ...args]);
 };
 
+export const connectSocketForSession = (overrideToken = '') => {
+  if (!hasSocketTarget) return socket;
+
+  const activeToken = overrideToken || getAuthToken();
+  if (!activeToken) {
+    return socket;
+  }
+
+  manualDisconnect = false;
+  socket.auth = { token: activeToken };
+  socket.io.opts.reconnection = true;
+  socket.io.opts.reconnectionAttempts = Infinity;
+
+  if (!socket.connected) {
+    socket.connect();
+  }
+
+  return socket;
+};
+
+export const disconnectSocketSession = () => {
+  manualDisconnect = true;
+  joinedOnCurrentConnect = false;
+  lastJoinedRoomParam = null;
+  socket.io.opts.reconnection = false;
+
+  if (socket.connected || socket.active) {
+    socket.disconnect();
+  }
+};
+
+export const joinHotelRoomOnce = (roomParam) => {
+  if (!roomParam) return;
+  lastJoinedRoomParam = roomParam;
+  if (socket.connected) {
+    emitJoinRoomInternal(roomParam);
+  }
+};
+
 socket.on('connect', () => {
+  if (manualDisconnect) {
+    socket.disconnect();
+    return;
+  }
+
+  joinedOnCurrentConnect = false;
   const latestToken = getAuthToken();
   if (latestToken) {
     socket.auth = { token: latestToken };
@@ -64,22 +146,22 @@ socket.on('connect', () => {
   console.log('[SOCKET] Socket ID:', socket.id);
   console.log('[SOCKET] Connected URL:', SOCKET_URL);
 
-  // Auto-rejoin the hotel room on reconnect/connect
   if (lastJoinedRoomParam) {
     console.log('[SOCKET] Re-joining room on connect/reconnect:', lastJoinedRoomParam);
-    originalEmit.call(socket, 'join-hotel-room', lastJoinedRoomParam);
+    emitJoinRoomInternal(lastJoinedRoomParam);
   }
 });
 
 socket.on('connect_error', (error) => {
+  if (manualDisconnect) return;
   console.log('[SOCKET] Connection error:', error?.message || error);
 });
 
 socket.on('disconnect', (reason) => {
+  joinedOnCurrentConnect = false;
   console.log('[SOCKET] Disconnected. Reason:', reason);
 });
 
-// Temporary debug logs for print acknowledgments
 socket.on('kot_print_acknowledged', (data) => {
   console.log('[SOCKET] Received kot_print_acknowledged', data);
 });
