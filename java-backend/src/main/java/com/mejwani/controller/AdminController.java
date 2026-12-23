@@ -69,22 +69,30 @@ public class AdminController {
     }
 
 // POST /api/admin/login
- @PostMapping("/login")
+@PostMapping("/login")
 @Transactional
-public ResponseEntity<?> login(@RequestBody Map<String, Object> body) {
+public ResponseEntity<?> login(@RequestBody(required = false) Map<String, Object> body) {
     try {
-        String rawEmail = body != null && body.get("email") != null ? body.get("email").toString().trim()
-                       : body != null && body.get("username") != null ? body.get("username").toString().trim() : "";
-        String password = body != null && body.get("password") != null ? body.get("password").toString() : "";
-
-        if (rawEmail.isBlank() || password.isBlank()) {
+        if (body == null) {
             return ResponseEntity.status(401).body(Map.of(
                 "success", false, "message", "Invalid email or password"));
         }
 
-        Optional<Admin> adminOpt = adminRepository.findByEmail(rawEmail);
+        String email = body.containsKey("email") && body.get("email") != null
+                ? body.get("email").toString().trim()
+                : body.containsKey("username") && body.get("username") != null
+                ? body.get("username").toString().trim() : "";
+        String password = body.containsKey("password") && body.get("password") != null
+                ? body.get("password").toString() : "";
+
+        if (email.isBlank() || password.isBlank()) {
+            return ResponseEntity.status(401).body(Map.of(
+                "success", false, "message", "Invalid email or password"));
+        }
+
+        Optional<Admin> adminOpt = adminRepository.findByEmail(email);
         if (adminOpt.isEmpty()) {
-            adminOpt = adminRepository.findByEmail(rawEmail.toLowerCase());
+            adminOpt = adminRepository.findByEmail(email.toLowerCase());
         }
         if (adminOpt.isEmpty()) {
             return ResponseEntity.status(401).body(Map.of(
@@ -92,6 +100,11 @@ public ResponseEntity<?> login(@RequestBody Map<String, Object> body) {
         }
 
         Admin admin = adminOpt.get();
+        if (Boolean.FALSE.equals(admin.getIsActive())) {
+            return ResponseEntity.status(403).body(Map.of(
+                "success", false, "message", "Account is inactive"));
+        }
+
         String storedPassword = admin.getPassword();
         if (storedPassword == null || storedPassword.isBlank()) {
             return ResponseEntity.status(401).body(Map.of(
@@ -99,14 +112,14 @@ public ResponseEntity<?> login(@RequestBody Map<String, Object> body) {
         }
 
         boolean isBcrypt = storedPassword.startsWith("$2a$")
-                        || storedPassword.startsWith("$2b$")
-                        || storedPassword.startsWith("$2y$");
+                || storedPassword.startsWith("$2b$")
+                || storedPassword.startsWith("$2y$");
 
         boolean passwordValid = false;
         if (isBcrypt) {
             try {
                 passwordValid = passwordEncoder.matches(password, storedPassword);
-            } catch (IllegalArgumentException ex) {
+            } catch (Exception ex) {
                 passwordValid = false;
             }
         } else {
@@ -154,14 +167,10 @@ public ResponseEntity<?> login(@RequestBody Map<String, Object> body) {
         res.put("admin", adminMap);
         return ResponseEntity.ok(res);
     } catch (Exception e) {
-        String causeMsg = e.getCause() != null && e.getCause().getMessage() != null
-                ? e.getCause().getMessage()
-                : String.valueOf(e.getMessage());
-        System.err.println("[AdminController.login] " + e.getClass().getName() + ": " + causeMsg);
         e.printStackTrace();
         return ResponseEntity.status(500).body(Map.of(
             "success", false,
-            "message", "Login error (" + e.getClass().getSimpleName() + "): " + causeMsg
+            "message", "Login error: " + e.getClass().getSimpleName()
         ));
     }
 }
